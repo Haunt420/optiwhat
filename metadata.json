@@ -1,0 +1,6 @@
+{
+  "name": "OptiHaunt",
+  "description": "Private local AI image prompt optimizer with parallel generation, weighted prompt evolution, Photo/Art style modifiers, interactive prompt tree, and ZIP/JSON archives.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

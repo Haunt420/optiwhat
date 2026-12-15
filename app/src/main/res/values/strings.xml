@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OptiHaunt</string>
+    <string name="cd_nav_prompts">Open prompt queue</string>
+    <string name="cd_nav_style">Choose photo or art style</string>
+    <string name="cd_nav_saved">Open saved folders</string>
+    <string name="cd_nav_cache">Open image cache</string>
+    <string name="cd_nav_picked">Open picked images</string>
+    <string name="cd_nav_tree">Open prompt generation tree</string>
+    <string name="cd_nav_settings">Open settings</string>
+    <string name="cd_nav_help">Open help guide</string>
+    <string name="cd_pause_toggle">Pause or resume generation</string>
+    <string name="cd_session_menu">Manage local sessions</string>
+    <string name="cd_start_generation">Start image optimization</string>
+    <string name="cd_apply_instruction">Apply updated instruction</string>
+    <string name="cd_discard_instruction">Discard draft changes</string>
+    <string name="cd_open_influences">Open influences and AI help</string>
+    <string name="cd_upvote_tile">Toggle upvote on image</string>
+    <string name="cd_save_tile">Save image to folder</string>
+    <string name="cd_lightbox_tile">Inspect image full screen</string>
+    <string name="cd_close_modal">Close panel</string>
+</resources>
