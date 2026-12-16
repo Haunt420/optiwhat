@@ -238,54 +238,67 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
 
         brainstormJob = viewModelScope.launch {
             val startedAt = System.currentTimeMillis()
-            val result = bridge.generateTextOnce(request.llmInstruction)
-            val elapsed = System.currentTimeMillis() - startedAt
-
             var shouldRestoreSteer = false
-            result.onSuccess { raw ->
-                val parsed = CurlyEvaluator.parseAiPromptLines(raw)
-                if (parsed.isEmpty() || _uiState.value.instVersion != snapshotVersion) {
-                    shouldRestoreSteer = true
-                } else {
-                    promptTimingSamples += System.currentTimeMillis() to elapsed
-                    val batchId = StudioStateMapper.nextId("b")
-                    _uiState.update { st ->
-                        val withPrompts = StudioStateMapper.appendNewPrompts(
-                            state = st,
-                            lines = parsed,
-                            origin = PromptOrigin.AI,
-                            verOverride = snapshotVersion,
-                            batchId = batchId,
-                            promotedFromId = request.promotedFromId,
-                            drewFrom = request.drewFromIds,
-                            influenced = consumedSteer != null,
-                            influenceText = consumedSteer
-                        )
-                        withPrompts.copy(
-                            isWritingPrompts = false,
-                            activeTextGenSteer = null,
-                            freshBatchVersion = snapshotVersion,
-                            numPromptBatchesGenerated = st.numPromptBatchesGenerated + 1
-                        )
+            try {
+                val result = bridge.generateTextOnce(request.llmInstruction)
+                val elapsed = System.currentTimeMillis() - startedAt
+
+                result.onSuccess { raw ->
+                    val parsed = CurlyEvaluator.parseAiPromptLines(raw)
+                    if (parsed.isEmpty() || _uiState.value.instVersion != snapshotVersion) {
+                        if (parsed.isEmpty() && _uiState.value.instVersion == snapshotVersion) {
+                            lastBrainstormFailAtMs = System.currentTimeMillis()
+                            showToast("AI returned no prompt lines; retrying shortly", isError = true)
+                        }
+                        shouldRestoreSteer = true
+                    } else {
+                        promptTimingSamples += System.currentTimeMillis() to elapsed
+                        val batchId = StudioStateMapper.nextId("b")
+                        _uiState.update { st ->
+                            val withPrompts = StudioStateMapper.appendNewPrompts(
+                                state = st,
+                                lines = parsed,
+                                origin = PromptOrigin.AI,
+                                verOverride = snapshotVersion,
+                                batchId = batchId,
+                                promotedFromId = request.promotedFromId,
+                                drewFrom = request.drewFromIds,
+                                influenced = consumedSteer != null,
+                                influenceText = consumedSteer
+                            )
+                            withPrompts.copy(
+                                isWritingPrompts = false,
+                                activeTextGenSteer = null,
+                                freshBatchVersion = snapshotVersion,
+                                numPromptBatchesGenerated = st.numPromptBatchesGenerated + 1
+                            )
+                        }
+                        scheduleAutosave()
                     }
-                    scheduleAutosave()
+                }.onFailure { err ->
+                    lastBrainstormFailAtMs = System.currentTimeMillis()
+                    shouldRestoreSteer = true
+                    showToast("Prompt write failed: ${err.message ?: "error"}", isError = true)
                 }
-            }.onFailure { err ->
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                shouldRestoreSteer = true
+                throw ce
+            } catch (t: Throwable) {
                 lastBrainstormFailAtMs = System.currentTimeMillis()
                 shouldRestoreSteer = true
-                showToast("Prompt write failed: ${err.message ?: "error"}", isError = true)
-            }
-
-            if (shouldRestoreSteer) {
-                _uiState.update { st ->
-                    val restored = if (!consumedSteer.isNullOrBlank()) {
-                        listOf(consumedSteer) + st.influenceQueue
-                    } else st.influenceQueue
-                    st.copy(
-                        isWritingPrompts = false,
-                        activeTextGenSteer = null,
-                        influenceQueue = restored
-                    )
+                showToast("Prompt write failed: ${t.message ?: "error"}", isError = true)
+            } finally {
+                if (shouldRestoreSteer) {
+                    _uiState.update { st ->
+                        val restored = if (!consumedSteer.isNullOrBlank()) {
+                            listOf(consumedSteer) + st.influenceQueue
+                        } else st.influenceQueue
+                        st.copy(
+                            isWritingPrompts = false,
+                            activeTextGenSteer = null,
+                            influenceQueue = restored
+                        )
+                    }
                 }
             }
         }
@@ -936,24 +949,69 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
         }
 
         aiHelpJob = viewModelScope.launch {
-            bridge.generateTextOnce(promptToSend, startWith = startWith).onSuccess { raw ->
-                val joined = BrainstormPromptBuilder.infSugJoinReply(startWith, raw, null)
-                val parsed = BrainstormPromptBuilder.infSugParseReply(joined, streaming = false)
-                val cutOff = BrainstormPromptBuilder.infSugLooksCutOff(parsed.text, parsed.closed)
+            try {
+                var completedNormally = false
+                bridge.streamText(promptToSend, startWith = startWith).collect { chunk ->
+                    if (chunk.error != null) {
+                        _uiState.update { cur ->
+                            cur.copy(
+                                aiHelp = cur.aiHelp.copy(
+                                    isStreaming = false,
+                                    error = chunk.error
+                                )
+                            )
+                        }
+                        completedNormally = true
+                        return@collect
+                    }
+                    val joined = BrainstormPromptBuilder.infSugJoinReply(startWith, chunk.fullText, null)
+                    val parsed = BrainstormPromptBuilder.infSugParseReply(joined, streaming = !chunk.isFinished)
+                    if (chunk.isFinished) {
+                        val cutOff = BrainstormPromptBuilder.infSugLooksCutOff(parsed.text, parsed.closed)
+                        _uiState.update { cur ->
+                            cur.copy(
+                                aiHelp = cur.aiHelp.copy(
+                                    isStreaming = false,
+                                    rawReply = joined,
+                                    parsedSuggestion = parsed.text,
+                                    looksCutOff = cutOff,
+                                    closedCleanly = parsed.closed
+                                )
+                            )
+                        }
+                        completedNormally = true
+                    } else {
+                        _uiState.update { cur ->
+                            cur.copy(
+                                aiHelp = cur.aiHelp.copy(
+                                    isStreaming = true,
+                                    rawReply = joined,
+                                    parsedSuggestion = parsed.text
+                                )
+                            )
+                        }
+                    }
+                }
+                if (!completedNormally) {
+                    _uiState.update { cur ->
+                        if (cur.aiHelp.isStreaming) {
+                            cur.copy(aiHelp = cur.aiHelp.copy(isStreaming = false))
+                        } else cur
+                    }
+                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                _uiState.update { cur ->
+                    cur.copy(aiHelp = cur.aiHelp.copy(isStreaming = false))
+                }
+                throw ce
+            } catch (t: Throwable) {
                 _uiState.update { cur ->
                     cur.copy(
                         aiHelp = cur.aiHelp.copy(
                             isStreaming = false,
-                            rawReply = joined,
-                            parsedSuggestion = parsed.text,
-                            looksCutOff = cutOff,
-                            closedCleanly = parsed.closed
+                            error = t.message ?: "AI help failed"
                         )
                     )
-                }
-            }.onFailure { err ->
-                _uiState.update { cur ->
-                    cur.copy(aiHelp = cur.aiHelp.copy(isStreaming = false, error = err.message ?: "AI help failed"))
                 }
             }
         }

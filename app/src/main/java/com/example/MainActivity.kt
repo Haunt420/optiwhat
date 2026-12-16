@@ -201,7 +201,8 @@ private fun OptiHauntStudioScreen(viewModel: OptiHauntViewModel) {
         AndroidView(
             factory = { ctx ->
                 FrameLayout(ctx).apply {
-                    visibility = android.view.View.INVISIBLE
+                    visibility = android.view.View.VISIBLE
+                    descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
                     viewModel.attachBridgeHost(this)
                 }
             },
