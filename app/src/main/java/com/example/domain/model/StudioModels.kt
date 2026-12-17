@@ -8,7 +8,7 @@ import com.squareup.moshi.JsonClass
 @JsonClass(generateAdapter = true)
 data class OptiHauntParams(
     val maxQueue: Int = 32,
-    val parallel: Int = 5,
+    val parallel: Int = 3,
     val untMinStock: Int = 20,
     val genPromptsBatch: Int = 6,
     val leadCap: Int = 30,

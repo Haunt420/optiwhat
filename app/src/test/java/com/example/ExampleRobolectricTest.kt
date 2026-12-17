@@ -3,10 +3,12 @@ package com.example
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.perchance.PerchanceAiBridge
+import com.example.domain.model.OptiHauntParams
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -22,7 +24,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `perchance bridge forwards all textEncoder messages and originNotify`() {
+  fun `perchance bridge forwards textEncoder messages and keeps verify surface visible`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val bridge = PerchanceAiBridge(context)
     val html = bridge.buildBridgeHtml()
@@ -31,5 +33,17 @@ class ExampleRobolectricTest {
     assertTrue(html.contains("originNotify"))
     assertTrue(html.contains("referenceImage: null"))
     assertTrue(html.contains("resolveImageDataUrl"))
+    assertTrue(html.contains("img-verify-host"))
+    assertTrue(html.contains("background:#ffffff"))
+    assertTrue(html.contains("optihauntReloadVerification"))
+    assertTrue(html.contains("ensureManualProbeIfEmpty"))
+    assertTrue(html.contains("FORCE_SAFE_WASM"))
+    assertEquals(3, OptiHauntParams().parallel)
+  }
+
+  @Test
+  fun `main activity launches without window or compose crash`() {
+    val activity = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+    assertEquals("OptiHaunt", activity.getString(R.string.app_name))
   }
 }

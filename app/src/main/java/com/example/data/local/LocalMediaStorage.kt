@@ -60,17 +60,34 @@ class LocalMediaStorage(private val context: Context) {
     suspend fun writeOriginalCacheFile(cacheId: String, imageBytes: ByteArray): String =
         withContext(Dispatchers.IO) {
             val file = File(cacheDir, "$cacheId.png")
-            val bmp = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
-            if (bmp != null) {
-                file.outputStream().use { out ->
-                    bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
-                }
-                bmp.recycle()
-            } else {
+            if (isEncodedImageBytes(imageBytes)) {
                 file.writeBytes(imageBytes)
+            } else {
+                val bmp = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+                if (bmp != null) {
+                    try {
+                        file.outputStream().use { out ->
+                            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+                        }
+                    } finally {
+                        bmp.recycle()
+                    }
+                } else {
+                    file.writeBytes(imageBytes)
+                }
             }
             file.absolutePath
         }
+
+    private fun isEncodedImageBytes(bytes: ByteArray): Boolean {
+        if (bytes.size < 12) return false
+        val isPng = bytes[0] == 0x89.toByte() && bytes[1] == 0x50.toByte() && bytes[2] == 0x4E.toByte() && bytes[3] == 0x47.toByte()
+        val isJpeg = bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte() && bytes[2] == 0xFF.toByte()
+        val isWebp = bytes[0] == 'R'.code.toByte() && bytes[1] == 'I'.code.toByte() && bytes[2] == 'F'.code.toByte() &&
+            bytes[3] == 'F'.code.toByte() && bytes[8] == 'W'.code.toByte() && bytes[9] == 'E'.code.toByte() &&
+            bytes[10] == 'B'.code.toByte() && bytes[11] == 'P'.code.toByte()
+        return isPng || isJpeg || isWebp
+    }
 
     suspend fun writeDeepWebpFile(cacheId: String, srcFilePath: String, sizePct: Int): String? =
         withContext(Dispatchers.IO) {

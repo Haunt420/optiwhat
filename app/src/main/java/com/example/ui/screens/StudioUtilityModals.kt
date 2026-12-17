@@ -1,7 +1,5 @@
 package com.example.ui.screens
 
-import android.view.ViewGroup
-import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,6 +25,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
@@ -45,7 +44,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,7 +56,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.viewinterop.AndroidView
 import com.example.data.local.SessionSnapshotEntity
 import com.example.data.perchance.VerificationChallengeState
 import com.example.domain.engine.PromptEvolutionEngine
@@ -469,7 +466,7 @@ fun HelpGuideSheet(onClose: () -> Unit) {
             ModalHeaderBar(title = "OptiHaunt Darkroom Guide", onClose = onClose, closeTag = "help_close_btn")
             LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item {
-                    HelpCard("1. Private Local Generation Loop", "Enter an image instruction below using optional {a|b} variation blocks, then tap Start. Perchance AI writes batches of concrete prompts into the Queue while 5 parallel workers render images into the feed.")
+                    HelpCard("1. Private Local Generation Loop", "Enter an image instruction below using optional {a|b} variation blocks, then tap Start. Perchance AI writes batches of concrete prompts into the Queue while parallel workers render images into the feed.")
                 }
                 item {
                     HelpCard("2. Photo vs Art & Style Studio (🎨)", "Switch between Auto, 📷 Photo, and 🎨 Art directly above the feed or open the Style Studio to select presets, Random Style rolls, Shot/Color/Effect modifiers, companion negative prompts, and brainstorming bias.")
@@ -540,42 +537,55 @@ fun ClearQueueConfirmDialog(
 }
 
 @Composable
-fun HumanVerificationDialog(
+fun VerificationOverlayHeader(
     verificationState: VerificationChallengeState,
-    onAttachContainer: (ViewGroup) -> Unit,
-    onDetachContainer: () -> Unit,
+    imageBridgeStatus: String,
+    onReload: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    if (!verificationState.active) return
-    BackHandler { onDismiss() }
-
-    DisposableEffect(verificationState.active) {
-        onDispose { onDetachContainer() }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = SurfaceElevated,
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = EmeraldPrimary)
-                Spacer(Modifier.width(8.dp))
-                Text("Perchance Verification", color = TextPrimary)
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(verificationState.reason.ifBlank { "Complete verification below to continue generation." }, fontSize = 12.sp, color = TextSecondary)
-                AndroidView(
-                    factory = { ctx ->
-                        FrameLayout(ctx).also { onAttachContainer(it) }
-                    },
-                    modifier = Modifier.fillMaxWidth().height(360.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.VerifiedUser, contentDescription = null, tint = EmeraldPrimary)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "Perchance Verification",
+                color = TextPrimary,
+                fontWeight = FontWeight.Bold,
+                fontSize = 16.sp,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                onClick = onReload,
+                modifier = Modifier.testTag("verify_reload_btn")
+            ) {
+                Icon(
+                    Icons.Default.Refresh,
+                    contentDescription = "Reload verification frames",
+                    tint = CobaltSoft,
+                    modifier = Modifier.size(16.dp)
                 )
+                Spacer(Modifier.width(4.dp))
+                Text("Reload", color = CobaltSoft, fontSize = 12.sp)
             }
-        },
-        confirmButton = {
-            Button(onClick = onDismiss) { Text("Done") }
+            Button(
+                onClick = onDismiss,
+                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary, contentColor = ObsidianBg),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                modifier = Modifier.testTag("verify_done_btn")
+            ) {
+                Text("Done", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
         }
-    )
+        val subtitle = buildString {
+            append(verificationState.reason.ifBlank { "Complete verification below to continue generation." })
+            if (imageBridgeStatus.isNotBlank()) {
+                append(" · Status: ")
+                append(imageBridgeStatus)
+            }
+        }
+        Text(subtitle, fontSize = 12.sp, color = TextSecondary)
+    }
 }

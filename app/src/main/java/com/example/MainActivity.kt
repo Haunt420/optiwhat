@@ -14,6 +14,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -24,8 +26,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -50,7 +55,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -58,6 +65,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.SavedItemEntity
 import com.example.ui.components.BottomComposerBar
@@ -66,7 +74,6 @@ import com.example.ui.components.QueueSidebarPanel
 import com.example.ui.components.TopStudioBar
 import com.example.ui.screens.ClearQueueConfirmDialog
 import com.example.ui.screens.HelpGuideSheet
-import com.example.ui.screens.HumanVerificationDialog
 import com.example.ui.screens.ImageCacheSheet
 import com.example.ui.screens.InfluencesSheet
 import com.example.ui.screens.LightboxOverlay
@@ -79,6 +86,7 @@ import com.example.ui.screens.SettingsSheet
 import com.example.ui.screens.SpinOffDialog
 import com.example.ui.screens.StyleStudioSheet
 import com.example.ui.screens.TreeOverlayScreen
+import com.example.ui.screens.VerificationOverlayHeader
 import com.example.ui.theme.AmberGold
 import com.example.ui.theme.BorderSubtle
 import com.example.ui.theme.CrimsonAnti
@@ -198,25 +206,9 @@ private fun OptiHauntStudioScreen(viewModel: OptiHauntViewModel) {
     }
 
     Box(modifier = Modifier.fillMaxSize().background(ObsidianBg)) {
-        // Background Perchance WebView bridge host (initialized lazily when generation starts)
-        AndroidView(
-            factory = { ctx ->
-                FrameLayout(ctx).apply {
-                    visibility = android.view.View.VISIBLE
-                    descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                    viewModel.attachBridgeHost(this)
-                }
-            },
-            onRelease = { view ->
-                viewModel.detachBridgeHost(view)
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(360.dp)
-                .alpha(0f)
-        )
-
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        // Main Darkroom UI + Modals + Toast live at zIndex(0f) over the opaque ObsidianBg canvas
+        Box(modifier = Modifier.fillMaxSize().background(ObsidianBg).zIndex(0f)) {
+            BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val isTabletSplit = maxWidth >= 720.dp
             val columns = if (isTabletSplit) state.tileColumnsExpanded else state.tileColumnsCompact
 
@@ -494,15 +486,7 @@ private fun OptiHauntStudioScreen(viewModel: OptiHauntViewModel) {
             )
         }
 
-        // Interactive Perchance Human Verification dialog when needed
-        HumanVerificationDialog(
-            verificationState = verificationState,
-            onAttachContainer = viewModel::attachVerificationView,
-            onDetachContainer = viewModel::detachVerificationView,
-            onDismiss = viewModel::dismissVerification
-        )
-
-        // Floating Toast + Undo Pill
+        // Floating Toast + Undo Pill inside main layer
         AnimatedVisibility(
             visible = state.toast != null,
             enter = fadeIn(),
@@ -534,6 +518,104 @@ private fun OptiHauntStudioScreen(viewModel: OptiHauntViewModel) {
                             Icon(Icons.Default.Close, contentDescription = "Dismiss message", tint = TextSecondary, modifier = Modifier.size(14.dp))
                         }
                     }
+                }
+            }
+        }
+        } // end main zIndex(0f) layer
+
+        // Single permanent Perchance WebView bridge host & in-Activity Verification Overlay.
+        // Never reparents WebView across Dialog Windows; promotes zIndex(-1f -> 60f) cleanly.
+        val verifyActive = verificationState.active
+        val scrimInteraction = remember { MutableInteractionSource() }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .zIndex(if (verifyActive) 60f else -1f)
+                .then(
+                    if (verifyActive) {
+                        Modifier
+                            .background(ObsidianBg.copy(alpha = 0.80f))
+                            .clickable(
+                                interactionSource = scrimInteraction,
+                                indication = null,
+                                onClick = {}
+                            )
+                            .statusBarsPadding()
+                            .navigationBarsPadding()
+                    } else {
+                        Modifier
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (verifyActive) {
+                BackHandler { viewModel.dismissVerification() }
+            }
+            Column(
+                modifier = Modifier.then(
+                    if (verifyActive) {
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 16.dp)
+                            .background(SurfaceElevated, RoundedCornerShape(16.dp))
+                            .border(1.dp, EmeraldPrimary, RoundedCornerShape(16.dp))
+                            .padding(14.dp)
+                    } else {
+                        Modifier.size(width = 380.dp, height = 460.dp)
+                    }
+                )
+            ) {
+                if (verifyActive) {
+                    VerificationOverlayHeader(
+                        verificationState = verificationState,
+                        imageBridgeStatus = imageBridgeStatus,
+                        onReload = viewModel::reloadVerificationBridge,
+                        onDismiss = viewModel::dismissVerification
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                Box(
+                    modifier = Modifier.then(
+                        if (verifyActive) {
+                            Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false)
+                                .heightIn(min = 260.dp, max = 520.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Color.White)
+                                .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
+                        } else {
+                            Modifier.fillMaxSize()
+                        }
+                    )
+                ) {
+                    AndroidView(
+                        factory = { ctx ->
+                            FrameLayout(ctx).apply {
+                                visibility = android.view.View.VISIBLE
+                                descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                                isClickable = false
+                                isFocusable = false
+                                viewModel.attachBridgeHost(this)
+                            }
+                        },
+                        update = { container ->
+                            container.descendantFocusability = if (verifyActive) {
+                                android.view.ViewGroup.FOCUS_AFTER_DESCENDANTS
+                            } else {
+                                android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                            }
+                            container.isClickable = verifyActive
+                            container.isFocusable = verifyActive
+                        },
+                        onRelease = { view ->
+                            viewModel.detachBridgeHost(view)
+                        },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .alpha(if (verifyActive) 1f else 0.01f)
+                    )
                 }
             }
         }

@@ -119,7 +119,7 @@ data class OptiHauntUiState(
     val numPromptBatchesGenerated: Int = 0,
     val styleState: StyleSelectionState = StyleSelectionState(),
     val feedTiles: List<FeedTile> = emptyList(),
-    val workerSlots: List<WorkerSlotStatus> = (0 until 5).map { WorkerSlotStatus(it) },
+    val workerSlots: List<WorkerSlotStatus> = (0 until OptiHauntParams().parallel).map { WorkerSlotStatus(it) },
     val isWritingPrompts: Boolean = false,
     val rollingStats: RollingTimingStats = RollingTimingStats(null, null, 0, 0, false),
     val leadPausedDueToCap: Boolean = false,

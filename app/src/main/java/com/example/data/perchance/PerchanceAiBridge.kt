@@ -115,73 +115,43 @@ class PerchanceAiBridge(private val appContext: Context) {
     private val textCallbacks = ConcurrentHashMap<String, (PerchanceTextChunk) -> Unit>()
     private val imageWaiters = ConcurrentHashMap<String, (Result<PerchanceImageResult>) -> Unit>()
 
-    private var offscreenContainer: ViewGroup? = null
-    private var verificationContainer: ViewGroup? = null
+    private var hostContainer: ViewGroup? = null
+
+    @Volatile
+    private var forceSafeWasm: Boolean = isProbablyEmulator()
+
+    @Volatile
+    private var lastRendererCrashAtMs: Long = 0L
+
+    fun isRendererCoolingDown(): Boolean {
+        val crashAt = lastRendererCrashAtMs
+        return crashAt > 0L && (System.currentTimeMillis() - crashAt) < 4_000L
+    }
 
     /**
-     * Registers the offscreen host container without eagerly booting Chromium WebView
-     * until generation is actually started.
+     * Attaches the single permanent host container in MainActivity without ever reparenting
+     * WebView across Dialog Windows. WebView itself initializes lazily on first AI call.
      */
-    fun attachHostContainer(hostContainer: ViewGroup) {
-        offscreenContainer = hostContainer
-        mutableContext.baseContext = hostContainer.context
+    fun attachHostContainer(container: ViewGroup) {
+        hostContainer = container
+        mutableContext.baseContext = container.context
         val wv = webView ?: return
         mainHandler.post {
-            if (verificationContainer == null) {
+            if (wv.parent !== container) {
                 (wv.parent as? ViewGroup)?.removeView(wv)
-                hostContainer.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                hostContainer.removeAllViews()
-                hostContainer.addView(wv, backgroundLayoutParams())
+                container.removeAllViews()
+                container.addView(wv, fullLayoutParams())
             }
         }
     }
 
-    fun detachHostContainer(hostContainer: ViewGroup) {
-        if (offscreenContainer === hostContainer) {
-            offscreenContainer = null
-            if (verificationContainer == null) {
-                mutableContext.baseContext = appContext.applicationContext
-                mainHandler.post {
-                    val wv = webView ?: return@post
-                    (wv.parent as? ViewGroup)?.removeView(wv)
-                }
-            }
-        }
-    }
-
-    fun attachForVerification(container: ViewGroup) {
-        verificationContainer = container
-        mutableContext.baseContext = container.context
-        mainHandler.post {
-            initWebViewInternal()
-            val wv = webView ?: return@post
-            (wv.parent as? ViewGroup)?.removeView(wv)
-            container.descendantFocusability = ViewGroup.FOCUS_AFTER_DESCENDANTS
-            container.removeAllViews()
-            container.addView(
-                wv,
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-            )
-            wv.requestFocus()
-        }
-    }
-
-    fun detachVerificationToBackground() {
-        verificationContainer = null
-        mainHandler.post {
-            val wv = webView ?: return@post
-            (wv.parent as? ViewGroup)?.removeView(wv)
-            val bg = offscreenContainer
-            if (bg != null) {
-                mutableContext.baseContext = bg.context
-                bg.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-                bg.removeAllViews()
-                bg.addView(wv, backgroundLayoutParams())
-            } else {
-                mutableContext.baseContext = appContext.applicationContext
+    fun detachHostContainer(container: ViewGroup) {
+        if (hostContainer === container) {
+            hostContainer = null
+            mutableContext.baseContext = appContext.applicationContext
+            mainHandler.post {
+                val wv = webView ?: return@post
+                (wv.parent as? ViewGroup)?.removeView(wv)
             }
         }
     }
@@ -191,10 +161,9 @@ class PerchanceAiBridge(private val appContext: Context) {
         mainHandler.post {
             webView?.evaluateJavascript("window.optihauntSetManualInspect && window.optihauntSetManualInspect(false);", null)
         }
-        detachVerificationToBackground()
     }
 
-    fun openManualVerification(reason: String = "Inspect or complete Perchance verification if prompted below, then tap Done.") {
+    fun openManualVerification(reason: String = "Inspect or complete Perchance verification below, then tap Done.") {
         _verificationState.value = VerificationChallengeState(
             active = true,
             channel = "manual",
@@ -202,11 +171,25 @@ class PerchanceAiBridge(private val appContext: Context) {
         )
         mainHandler.post {
             initWebViewInternal()
-            webView?.evaluateJavascript("window.optihauntSetManualInspect && window.optihauntSetManualInspect(true);", null)
+            val wv = webView
+            wv?.requestFocus()
+            wv?.evaluateJavascript("window.optihauntSetManualInspect && window.optihauntSetManualInspect(true);", null)
         }
     }
 
-    private fun backgroundLayoutParams() = FrameLayout.LayoutParams(
+    fun reloadVerificationFrames() {
+        mainHandler.post {
+            initWebViewInternal()
+            val wv = webView
+            if (wv == null) return@post
+            wv.evaluateJavascript(
+                "if (window.optihauntReloadVerification) { window.optihauntReloadVerification(); } else { window.location.reload(); }",
+                null
+            )
+        }
+    }
+
+    private fun fullLayoutParams() = FrameLayout.LayoutParams(
         ViewGroup.LayoutParams.MATCH_PARENT,
         ViewGroup.LayoutParams.MATCH_PARENT
     )
@@ -313,28 +296,15 @@ class PerchanceAiBridge(private val appContext: Context) {
                 view: WebView?,
                 detail: RenderProcessGoneDetail?
             ): Boolean {
+                Log.e(TAG, "WebView renderer gone (didCrash=${detail?.didCrash()})")
                 handleRendererCrash(view)
                 return true
             }
         }
 
-        val targetContainer = verificationContainer ?: offscreenContainer
-        targetContainer?.let { container ->
-            container.descendantFocusability = if (verificationContainer != null) {
-                ViewGroup.FOCUS_AFTER_DESCENDANTS
-            } else {
-                ViewGroup.FOCUS_BLOCK_DESCENDANTS
-            }
+        hostContainer?.let { container ->
             container.removeAllViews()
-            val lp = if (verificationContainer != null) {
-                FrameLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT
-                )
-            } else {
-                backgroundLayoutParams()
-            }
-            container.addView(wv, lp)
+            container.addView(wv, fullLayoutParams())
         }
         webView = wv
         wv.loadUrl(BRIDGE_URL)
@@ -346,7 +316,15 @@ class PerchanceAiBridge(private val appContext: Context) {
         runCatching { activeView?.destroy() }
         webView = null
         initialized = false
+        forceSafeWasm = true
+        lastRendererCrashAtMs = System.currentTimeMillis()
+        val oldReady = readyDeferred
         readyDeferred = CompletableDeferred()
+        if (!oldReady.isCompleted) {
+            oldReady.completeExceptionally(IllegalStateException("WebView renderer restarted"))
+        }
+        _verificationState.value = VerificationChallengeState(active = false)
+        _imageStatus.value = "Renderer restarted (safe WASM mode)…"
 
         val textEntries = textCallbacks.entries.toList()
         textCallbacks.clear()
@@ -627,18 +605,40 @@ class PerchanceAiBridge(private val appContext: Context) {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <style>
-  html, body { margin:0; padding:0; width:100%; height:100%; background:#0b0b0b; color:#f2f2f2; font-family:sans-serif; overflow:auto; }
-  .verify-host { position:fixed; top:0; left:0; width:100%; height:100%; border:0; background:#141414; opacity:0; pointer-events:none; z-index:1; }
-  .verify-host.active-challenge { opacity:1 !important; pointer-events:auto !important; z-index:9999 !important; }
-  body.manual-inspect .verify-host { position:relative !important; width:100%; height:340px; opacity:1 !important; pointer-events:auto !important; z-index:10 !important; margin-bottom:8px; display:block; }
+  html, body { margin:0; padding:0; width:100%; height:100%; background:#14161a; color:#f2f2f2; font-family:sans-serif; overflow:auto; }
+  #inspect-banner { display:none; order:0; background:#1f242c; color:#e6edf3; padding:8px 10px; border-radius:8px; font-size:12px; border:1px solid #30363d; }
+  .verify-host { position:fixed; top:0; left:0; width:100%; height:100%; border:0; background:transparent; opacity:0; pointer-events:none; z-index:1; }
+  .verify-host.active-challenge { opacity:1 !important; pointer-events:auto !important; z-index:9999 !important; background:#ffffff !important; }
+  body.manual-inspect { display:flex; flex-direction:column; gap:10px; padding:10px; box-sizing:border-box; height:auto; min-height:100%; }
+  body.manual-inspect #inspect-banner { display:block; }
+  body.manual-inspect .img-verify-host { position:relative !important; order:1; width:100%; height:420px; min-height:420px; opacity:1 !important; pointer-events:auto !important; z-index:10 !important; background:#ffffff !important; border-radius:8px; display:block; }
+  body.manual-inspect #aiTextPluginEmbedIframe { position:relative !important; order:2; width:100%; height:140px; min-height:140px; opacity:1 !important; pointer-events:auto !important; z-index:5 !important; background:#ffffff !important; border-radius:8px; display:block; }
 </style>
 </head>
 <body>
+<div id="inspect-banner">Perchance Verify Inspector</div>
 <script>
 (function() {
   window.generatorName = "optihaunt";
   const TEXT_ORIGIN = "$TEXT_SERVER_ORIGIN";
   const IMAGE_ORIGIN = "$IMAGE_SERVER_ORIGIN";
+  const FORCE_SAFE_WASM = $forceSafeWasm;
+
+  // Prevent buggy/headless WebView GPU/WebGL2 drivers from natively crashing Chromium when host.js probes encoder backends
+  if (FORCE_SAFE_WASM) {
+    try {
+      Object.defineProperty(navigator, "gpu", { get: () => undefined, configurable: true });
+    } catch (ex) {}
+    try {
+      const origGetContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function(type, attrs) {
+        if (type === "webgl2" || type === "webgl" || type === "experimental-webgl") {
+          return null;
+        }
+        return origGetContext.call(this, type, attrs);
+      };
+    } catch (ex) {}
+  }
 
   // -------- TEXT GENERATION (exact ai-text-plugin protocol) --------
   let textIframe = null;
@@ -655,7 +655,7 @@ class PerchanceAiBridge(private val appContext: Context) {
     textIframe.id = "aiTextPluginEmbedIframe";
     textIframe.src = TEXT_ORIGIN + "/embed";
     textIframe.className = "verify-host";
-    document.body.prepend(textIframe);
+    document.body.appendChild(textIframe);
     if (!cacheBustArmed) {
       cacheBustArmed = true;
       setTimeout(() => {
@@ -692,9 +692,19 @@ class PerchanceAiBridge(private val appContext: Context) {
   const encWaiting = [];
   const activeImages = new Map();      // requestId -> entry
   const iframeIdToReqId = new Map();   // privateIframeId -> requestId
+  const verifyingImgFrames = new Set();
+  let manualProbeIframe = null;
 
   function reportImageStatus(msg) {
     try { AndroidBridge.onImageStatus(String(msg || "")); } catch (ex) {}
+  }
+
+  function updateInspectBanner() {
+    const banner = document.getElementById("inspect-banner");
+    if (!banner) return;
+    const readyCount = Array.from(activeImages.values()).filter(x => x.gotReadyForData).length;
+    const encState = encHost ? "Encoder ready" : (encLoading ? "Loading encoder…" : "Encoder idle");
+    banner.textContent = "Image frames: " + activeImages.size + " active (" + readyCount + " ready) · " + encState + " · Scroll below if needed";
   }
 
   function setActiveChallenge(el, active) {
@@ -703,9 +713,73 @@ class PerchanceAiBridge(private val appContext: Context) {
     else el.classList.remove("active-challenge");
   }
 
+  function removeManualProbe() {
+    if (manualProbeIframe) {
+      try { manualProbeIframe.remove(); } catch (ex) {}
+      manualProbeIframe = null;
+    }
+  }
+
+  function ensureManualProbeIfEmpty() {
+    if (activeImages.size > 0) {
+      removeManualProbe();
+      return;
+    }
+    if (manualProbeIframe && manualProbeIframe.isConnected) return;
+    const probeId = "probe" + Math.random().toString().replace(".", "");
+    const hashData = {
+      saveChannel: "optihaunt",
+      saveTitle: "",
+      saveDescription: "",
+      prompt: "",
+      seed: -1,
+      resolution: "512x512",
+      guidanceScale: 7,
+      defaultGuidanceScale: 7,
+      negativePrompt: "",
+      requestId: probeId,
+      forceColorScheme: "dark",
+      verifyOnly: true,
+      iframeId: probeId,
+      hideGalleryButtons: true,
+      removeBackground: false,
+      referenceImage: null
+    };
+    const ifr = document.createElement("iframe");
+    ifr.id = probeId;
+    ifr.className = "verify-host img-verify-host " + probeId;
+    ifr.src = IMAGE_ORIGIN + "/embed#" + encodeURIComponent(JSON.stringify(hashData));
+    manualProbeIframe = ifr;
+    document.body.appendChild(ifr);
+  }
+
   window.optihauntSetManualInspect = function(enabled) {
-    if (enabled) document.body.classList.add("manual-inspect");
-    else document.body.classList.remove("manual-inspect");
+    if (enabled) {
+      document.body.classList.add("manual-inspect");
+      ensureManualProbeIfEmpty();
+      updateInspectBanner();
+    } else {
+      document.body.classList.remove("manual-inspect");
+      removeManualProbe();
+    }
+  };
+
+  window.optihauntReloadVerification = function() {
+    let reloaded = 0;
+    for (const entry of activeImages.values()) {
+      if (!entry.gotReadyForData && entry.iframe) {
+        entry.iframe.src = entry.src;
+        reloaded++;
+      }
+    }
+    if (manualProbeIframe) {
+      manualProbeIframe.src = manualProbeIframe.src;
+      reloaded++;
+    }
+    if (reloaded === 0 && textIframe && !textReady) {
+      textIframe.src = TEXT_ORIGIN + "/embed?__cacheBust=" + Math.random();
+    }
+    updateInspectBanner();
   };
 
   function failEncoderEvent(ev) {
@@ -745,6 +819,7 @@ class PerchanceAiBridge(private val appContext: Context) {
       encLoading = false;
       encHost = m.createHost({ serverOrigin: IMAGE_ORIGIN });
       reportImageStatus("Encoder ready");
+      updateInspectBanner();
       for (const ev of encWaiting.splice(0)) encHost.receive(ev, true);
     }).catch((err) => {
       clearTimeout(timer);
@@ -758,6 +833,7 @@ class PerchanceAiBridge(private val appContext: Context) {
       encLoading = false;
       encFailedAt = performance.now();
       reportImageStatus("Encoder load failed: " + (err && err.message ? err.message : "network"));
+      updateInspectBanner();
       for (const ev of encWaiting.splice(0)) failEncoderEvent(ev);
     });
   }
@@ -804,6 +880,7 @@ class PerchanceAiBridge(private val appContext: Context) {
 
   window.optihauntStartImage = function(cfg) {
     loadTextEncoder();
+    removeManualProbe();
     const iframeId = "id" + Math.random().toString().replace(".", "");
     const hashData = {
       saveChannel: "optihaunt",
@@ -823,12 +900,14 @@ class PerchanceAiBridge(private val appContext: Context) {
       removeBackground: false,
       referenceImage: null
     };
+    const srcUrl = IMAGE_ORIGIN + "/embed#" + encodeURIComponent(JSON.stringify(hashData));
     const ifr = document.createElement("iframe");
     ifr.id = iframeId;
-    ifr.className = "verify-host " + iframeId;
-    ifr.src = IMAGE_ORIGIN + "/embed#" + encodeURIComponent(JSON.stringify(hashData));
+    ifr.className = "verify-host img-verify-host " + iframeId;
+    ifr.src = srcUrl;
     const entry = {
       iframe: ifr,
+      src: srcUrl,
       iframeId: iframeId,
       requestId: cfg.requestId,
       prompt: cfg.prompt,
@@ -837,10 +916,12 @@ class PerchanceAiBridge(private val appContext: Context) {
     activeImages.set(cfg.requestId, entry);
     iframeIdToReqId.set(iframeId, cfg.requestId);
     reportImageStatus("Connecting to Perchance…");
+    updateInspectBanner();
     ifr.addEventListener("load", () => {
       setTimeout(() => {
         if (activeImages.has(cfg.requestId) && !entry.gotReadyForData) {
           reportImageStatus("Waiting for embed (tap Verify if stuck)");
+          updateInspectBanner();
         }
       }, 6000);
     });
@@ -852,7 +933,12 @@ class PerchanceAiBridge(private val appContext: Context) {
     if (entry) {
       activeImages.delete(reqId);
       iframeIdToReqId.delete(entry.iframeId);
+      verifyingImgFrames.delete(entry.iframeId);
       try { entry.iframe.remove(); } catch (e) {}
+      if (verifyingImgFrames.size === 0) {
+        AndroidBridge.onVerificationState("image", false, "");
+      }
+      updateInspectBanner();
     }
   };
 
@@ -968,6 +1054,7 @@ class PerchanceAiBridge(private val appContext: Context) {
         if (entry) entry.gotReadyForData = true;
         const frameId = (entry && entry.iframeId) || d.id || "";
         reportImageStatus("Rendering on Perchance…");
+        updateInspectBanner();
         try { e.source.postMessage({ type: "originNotify", frameId: frameId }, IMAGE_ORIGIN); } catch (ex) {}
       }
       if (
@@ -978,11 +1065,23 @@ class PerchanceAiBridge(private val appContext: Context) {
         d.type === "verifyRequired" ||
         d.verifyUser === true
       ) {
-        if (entry && entry.iframe) setActiveChallenge(entry.iframe, true);
+        if (entry && entry.iframe) {
+          verifyingImgFrames.add(entry.iframeId);
+          setActiveChallenge(entry.iframe, true);
+        } else if (manualProbeIframe && e.source === manualProbeIframe.contentWindow) {
+          setActiveChallenge(manualProbeIframe, true);
+        }
         AndroidBridge.onVerificationState("image", true, "Perchance needs quick human verification for image generation.");
       } else if (d.type === "verified") {
-        if (entry && entry.iframe) setActiveChallenge(entry.iframe, false);
-        AndroidBridge.onVerificationState("image", false, "");
+        if (entry && entry.iframe) {
+          verifyingImgFrames.delete(entry.iframeId);
+          setActiveChallenge(entry.iframe, false);
+        } else if (manualProbeIframe && e.source === manualProbeIframe.contentWindow) {
+          setActiveChallenge(manualProbeIframe, false);
+        }
+        if (verifyingImgFrames.size === 0) {
+          AndroidBridge.onVerificationState("image", false, "");
+        }
       }
 
       if (!entry) return;
@@ -991,9 +1090,13 @@ class PerchanceAiBridge(private val appContext: Context) {
       if (d.type === "finished" || d.finished === true) {
         activeImages.delete(reqId);
         iframeIdToReqId.delete(entry.iframeId);
+        verifyingImgFrames.delete(entry.iframeId);
         try { entry.iframe.remove(); } catch (ex) {}
-        AndroidBridge.onVerificationState("image", false, "");
+        if (verifyingImgFrames.size === 0) {
+          AndroidBridge.onVerificationState("image", false, "");
+        }
         reportImageStatus("");
+        updateInspectBanner();
         const rawSeed = (d.seedUsed != null) ? Number(d.seedUsed)
           : ((d.inputs && d.inputs.seed != null) ? Number(d.inputs.seed) : -1);
         const seedVal = Number.isFinite(rawSeed) ? Math.trunc(rawSeed) : -1;
@@ -1015,9 +1118,14 @@ class PerchanceAiBridge(private val appContext: Context) {
       } else if (d.type === "failed" || d.type === "error" || d.failed === true) {
         activeImages.delete(reqId);
         iframeIdToReqId.delete(entry.iframeId);
+        verifyingImgFrames.delete(entry.iframeId);
         try { entry.iframe.remove(); } catch (ex) {}
+        if (verifyingImgFrames.size === 0) {
+          AndroidBridge.onVerificationState("image", false, "");
+        }
         const errText = d.message || d.reason || d.error || "Image generation failed";
         reportImageStatus(errText);
+        updateInspectBanner();
         AndroidBridge.onImageResult(JSON.stringify({
           requestId: reqId,
           ok: false,

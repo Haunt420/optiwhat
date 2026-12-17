@@ -80,6 +80,8 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
     private var lastFreshRetryAtMs: Long = 0L
     private var lastBrainstormFailAtMs: Long = 0L
     private var lastImageFailToastAtMs: Long = 0L
+    private var lastImageLaunchAtMs: Long = 0L
+    private var hasWarmedImagePipeline: Boolean = false
 
     init {
         viewModelScope.launch {
@@ -107,10 +109,9 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun attachBridgeHost(container: ViewGroup) = bridge.attachHostContainer(container)
     fun detachBridgeHost(container: ViewGroup) = bridge.detachHostContainer(container)
-    fun attachVerificationView(container: ViewGroup) = bridge.attachForVerification(container)
-    fun detachVerificationView() = bridge.detachVerificationToBackground()
     fun dismissVerification() = bridge.dismissVerificationManually()
     fun openVerificationInspect() = bridge.openManualVerification()
+    fun reloadVerificationBridge() = bridge.reloadVerificationFrames()
 
     private fun startTickAndSchedulerLoop() {
         viewModelScope.launch {
@@ -149,59 +150,64 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
             triggerBrainstormBatch()
         }
 
-        // 2. Parallel Image Dispatch (up to PARALLEL = 5)
+        // 2. Parallel Image Dispatch with cold-start 1-at-a-time warmup & stagger
         if (st.pausedImages || st.leadPausedDueToCap) return
+        if (verificationState.value.active || bridge.isRendererCoolingDown()) return
+
+        val busyCount = st.workerSlots.count { it.busy }
+        val maxConcurrent = if (hasWarmedImagePipeline) st.params.parallel.coerceAtLeast(1) else 1
+        if (busyCount >= maxConcurrent) return
+        if (busyCount > 0 && (now - lastImageLaunchAtMs) < 1_200L) return
+
         val freeSlots = st.workerSlots.filter { !it.busy }
         if (freeSlots.isEmpty()) return
 
-        for (slot in freeSlots) {
-            val latest = _uiState.value
-            if (!latest.running || latest.pausedImages || latest.leadPausedDueToCap) break
-            val ordered = latest.order.mapNotNull { latest.prompts[it] }
-            var picked = PromptEvolutionEngine.choosePromptForTask(
+        val slot = freeSlots.first()
+        val latest = _uiState.value
+        if (!latest.running || latest.pausedImages || latest.leadPausedDueToCap) return
+        val ordered = latest.order.mapNotNull { latest.prompts[it] }
+        var picked = PromptEvolutionEngine.choosePromptForTask(
+            orderedPrompts = ordered,
+            instVersion = latest.instVersion,
+            freshPromptsOnly = latest.freshPromptsOnly,
+            prioritizeSteered = latest.prioritizeSteered,
+            focusedPromptId = latest.focusedPromptId,
+            params = latest.params,
+            nowMs = now
+        )
+
+        if (picked == null) {
+            val hasPool = PromptEvolutionEngine.hasCurrentPoolWarmOrCooling(
                 orderedPrompts = ordered,
                 instVersion = latest.instVersion,
-                freshPromptsOnly = latest.freshPromptsOnly,
-                prioritizeSteered = latest.prioritizeSteered,
-                focusedPromptId = latest.focusedPromptId,
-                params = latest.params,
-                nowMs = now
+                freshPromptsOnly = latest.freshPromptsOnly
             )
-
-            if (picked == null) {
-                val hasPool = PromptEvolutionEngine.hasCurrentPoolWarmOrCooling(
+            if (!hasPool && PromptEvolutionEngine.isBridgeActive(
+                    staleBridgeMode = latest.staleBridgeMode.code,
+                    freshBatchVersion = latest.freshBatchVersion,
+                    instVersion = latest.instVersion,
+                    orderedPrompts = ordered
+                )
+            ) {
+                picked = PromptEvolutionEngine.chooseBridgePrompt(
                     orderedPrompts = ordered,
                     instVersion = latest.instVersion,
-                    freshPromptsOnly = latest.freshPromptsOnly
+                    staleRecencyDecay = latest.params.staleRecencyDecay,
+                    focusedPromptId = latest.focusedPromptId
                 )
-                if (!hasPool && PromptEvolutionEngine.isBridgeActive(
-                        staleBridgeMode = latest.staleBridgeMode.code,
-                        freshBatchVersion = latest.freshBatchVersion,
-                        instVersion = latest.instVersion,
-                        orderedPrompts = ordered
-                    )
-                ) {
-                    picked = PromptEvolutionEngine.chooseBridgePrompt(
-                        orderedPrompts = ordered,
-                        instVersion = latest.instVersion,
-                        staleRecencyDecay = latest.params.staleRecencyDecay,
-                        focusedPromptId = latest.focusedPromptId
-                    )
-                } else if (latest.freshPromptsOnly &&
-                    !latest.pausedPrompts &&
-                    !latest.isWritingPrompts &&
-                    (now - lastFreshRetryAtMs) > latest.params.freshRetryMs
-                ) {
-                    lastFreshRetryAtMs = now
-                    triggerBrainstormBatch()
-                }
+            } else if (latest.freshPromptsOnly &&
+                !latest.pausedPrompts &&
+                !latest.isWritingPrompts &&
+                (now - lastFreshRetryAtMs) > latest.params.freshRetryMs
+            ) {
+                lastFreshRetryAtMs = now
+                triggerBrainstormBatch()
             }
+        }
 
-            if (picked != null) {
-                launchImageWorker(slot.slotIndex, picked.id)
-            } else {
-                break
-            }
+        if (picked != null) {
+            lastImageLaunchAtMs = now
+            launchImageWorker(slot.slotIndex, picked.id)
         }
     }
 
@@ -359,91 +365,111 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
         }
 
         viewModelScope.launch {
-            val genResult = bridge.generateImage(
-                prompt = wrapped.positivePrompt,
-                negativePrompt = wrapped.negativePrompt,
-                resolution = resolution.dimensions,
-                guidanceScale = guidance,
-                seed = -1L
-            )
-            val completedAt = System.currentTimeMillis()
-
-            genResult.onSuccess { imgRes ->
-                imageTimingSamples += completedAt to (completedAt - workerStartedAt)
-                val cachedEntity = repo.cacheGeneratedImage(
-                    tile = loadingTile.copy(
-                        seed = imgRes.seed,
-                        isLoading = false,
-                        completedAt = completedAt
-                    ),
-                    imageBytes = imgRes.imageBytes,
-                    params = _uiState.value.params
+            try {
+                val genResult = bridge.generateImage(
+                    prompt = wrapped.positivePrompt,
+                    negativePrompt = wrapped.negativePrompt,
+                    resolution = resolution.dimensions,
+                    guidanceScale = guidance,
+                    seed = -1L
                 )
-                _uiState.update { st ->
-                    val curPrompt = st.prompts[promptId]
-                    val nextPrompts = st.prompts.toMutableMap()
-                    if (curPrompt != null) {
-                        val updatedUsed = curPrompt.used + 1
-                        val nextScore = if (updatedUsed > 0) curPrompt.votes.toDouble() / updatedUsed else 0.0
-                        // Exact rule: retire transient `influenced = false` on first successful image while preserving influenceText
-                        nextPrompts[promptId] = curPrompt.copy(
-                            used = updatedUsed,
-                            claimed = max(0, curPrompt.claimed - 1),
-                            score = nextScore,
-                            influenced = false
+                val completedAt = System.currentTimeMillis()
+
+                genResult.onSuccess { imgRes ->
+                    hasWarmedImagePipeline = true
+                    imageTimingSamples += completedAt to (completedAt - workerStartedAt)
+                    if (imageTimingSamples.size > 200) {
+                        imageTimingSamples.removeAt(0)
+                    }
+                    val cachedEntity = repo.cacheGeneratedImage(
+                        tile = loadingTile.copy(
+                            seed = imgRes.seed,
+                            isLoading = false,
+                            completedAt = completedAt
+                        ),
+                        imageBytes = imgRes.imageBytes,
+                        params = _uiState.value.params
+                    )
+                    _uiState.update { st ->
+                        val curPrompt = st.prompts[promptId]
+                        val nextPrompts = st.prompts.toMutableMap()
+                        if (curPrompt != null) {
+                            val updatedUsed = curPrompt.used + 1
+                            val nextScore = if (updatedUsed > 0) curPrompt.votes.toDouble() / updatedUsed else 0.0
+                            // Exact rule: retire transient `influenced = false` on first successful image while preserving influenceText
+                            nextPrompts[promptId] = curPrompt.copy(
+                                used = updatedUsed,
+                                claimed = max(0, curPrompt.claimed - 1),
+                                score = nextScore,
+                                influenced = false
+                            )
+                        }
+                        val nextTiles = st.feedTiles.map { t ->
+                            if (t.taskId == taskId) {
+                                t.copy(
+                                    cacheId = cachedEntity.cacheId,
+                                    imagePath = cachedEntity.filePath,
+                                    seed = imgRes.seed,
+                                    isLoading = false,
+                                    completedAt = completedAt
+                                )
+                            } else t
+                        }
+                        val autoSeen = if (!st.feedScrolledDown) st.seenTileIds + taskId else st.seenTileIds
+                        val nextSlots = st.workerSlots.map {
+                            if (it.slotIndex == slotIndex) WorkerSlotStatus(slotIndex) else it
+                        }
+                        st.copy(
+                            prompts = nextPrompts,
+                            feedTiles = nextTiles,
+                            seenTileIds = autoSeen,
+                            workerSlots = nextSlots
                         )
                     }
-                    val nextTiles = st.feedTiles.map { t ->
-                        if (t.taskId == taskId) {
-                            t.copy(
-                                cacheId = cachedEntity.cacheId,
-                                imagePath = cachedEntity.filePath,
-                                seed = imgRes.seed,
-                                isLoading = false,
-                                completedAt = completedAt
-                            )
-                        } else t
+                    scheduleAutosave()
+                }.onFailure { err ->
+                    // Brief cooldown if a worker fails rapidly so transient errors don't drain the queue instantly
+                    if (completedAt - workerStartedAt < 2_000L) {
+                        delay(2_000L)
                     }
-                    val autoSeen = if (!st.feedScrolledDown) st.seenTileIds + taskId else st.seenTileIds
-                    val nextSlots = st.workerSlots.map {
-                        if (it.slotIndex == slotIndex) WorkerSlotStatus(slotIndex) else it
+                    val failNow = System.currentTimeMillis()
+                    if (failNow - lastImageFailToastAtMs >= 12_000L) {
+                        lastImageFailToastAtMs = failNow
+                        showToast("Image failed: ${err.message ?: "error"}", isError = true)
                     }
-                    st.copy(
-                        prompts = nextPrompts,
-                        feedTiles = nextTiles,
-                        seenTileIds = autoSeen,
-                        workerSlots = nextSlots
-                    )
+                    releaseFailedWorkerSlot(slotIndex, promptId, taskId, err.message ?: "Generation failed")
                 }
-                scheduleAutosave()
-            }.onFailure { err ->
-                // Brief cooldown if a worker fails rapidly so transient errors don't drain the queue instantly
-                if (completedAt - workerStartedAt < 2_000L) {
-                    delay(2_000L)
-                }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                releaseFailedWorkerSlot(slotIndex, promptId, taskId, "Cancelled")
+                throw ce
+            } catch (t: Throwable) {
                 val failNow = System.currentTimeMillis()
                 if (failNow - lastImageFailToastAtMs >= 12_000L) {
                     lastImageFailToastAtMs = failNow
-                    showToast("Image failed: ${err.message ?: "error"}", isError = true)
+                    showToast("Image worker error: ${t.message ?: "error"}", isError = true)
                 }
-                _uiState.update { st ->
-                    val curPrompt = st.prompts[promptId]
-                    val nextPrompts = st.prompts.toMutableMap()
-                    if (curPrompt != null) {
-                        // Release claim without incrementing used so failed manual/steered prompt retries cleanly
-                        nextPrompts[promptId] = curPrompt.copy(claimed = max(0, curPrompt.claimed - 1))
-                    }
-                    val nextTiles = st.feedTiles.map { t ->
-                        if (t.taskId == taskId) {
-                            t.copy(isLoading = false, failedMessage = err.message ?: "Generation failed")
-                        } else t
-                    }
-                    val nextSlots = st.workerSlots.map {
-                        if (it.slotIndex == slotIndex) WorkerSlotStatus(slotIndex) else it
-                    }
-                    st.copy(prompts = nextPrompts, feedTiles = nextTiles, workerSlots = nextSlots)
-                }
+                releaseFailedWorkerSlot(slotIndex, promptId, taskId, t.message ?: "Worker error")
             }
+        }
+    }
+
+    private fun releaseFailedWorkerSlot(slotIndex: Int, promptId: String, taskId: String, reason: String) {
+        _uiState.update { st ->
+            val curPrompt = st.prompts[promptId]
+            val nextPrompts = st.prompts.toMutableMap()
+            if (curPrompt != null) {
+                // Release claim without incrementing used so failed manual/steered prompt retries cleanly
+                nextPrompts[promptId] = curPrompt.copy(claimed = max(0, curPrompt.claimed - 1))
+            }
+            val nextTiles = st.feedTiles.map { t ->
+                if (t.taskId == taskId) {
+                    t.copy(isLoading = false, failedMessage = reason)
+                } else t
+            }
+            val nextSlots = st.workerSlots.map {
+                if (it.slotIndex == slotIndex) WorkerSlotStatus(slotIndex) else it
+            }
+            st.copy(prompts = nextPrompts, feedTiles = nextTiles, workerSlots = nextSlots)
         }
     }
 
@@ -1096,9 +1122,12 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
         autosaveJob?.cancel()
         autosaveJob = viewModelScope.launch {
             delay(1500L)
-            val snap = StudioStateMapper.toSnapshot(_uiState.value)
-            repo.saveAutosave(snap)
-            _uiState.update { it.copy(autosavedAtMs = System.currentTimeMillis()) }
+            runCatching {
+                val snap = StudioStateMapper.toSnapshot(_uiState.value)
+                repo.saveAutosave(snap)
+            }.onSuccess {
+                _uiState.update { it.copy(autosavedAtMs = System.currentTimeMillis()) }
+            }
         }
     }
 }
