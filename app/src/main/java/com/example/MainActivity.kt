@@ -143,6 +143,7 @@ private fun OptiHauntStudioScreen(viewModel: OptiHauntViewModel) {
     val savedItems by viewModel.savedItems.collectAsStateWithLifecycle()
     val namedSessions by viewModel.namedSessions.collectAsStateWithLifecycle()
     val verificationState by viewModel.verificationState.collectAsStateWithLifecycle()
+    val imageBridgeStatus by viewModel.imageBridgeStatus.collectAsStateWithLifecycle()
 
     var savedBtnCenter by remember { mutableStateOf(Offset.Zero) }
     var pendingSavedExport by remember { mutableStateOf<List<SavedItemEntity>>(emptyList()) }
@@ -225,6 +226,7 @@ private fun OptiHauntStudioScreen(viewModel: OptiHauntViewModel) {
                     MainDarkroomColumn(
                         viewModel = viewModel,
                         state = state,
+                        imageBridgeStatus = imageBridgeStatus,
                         isTabletSplit = true,
                         columns = columns,
                         savedBtnCenter = savedBtnCenter,
@@ -306,6 +308,7 @@ private fun OptiHauntStudioScreen(viewModel: OptiHauntViewModel) {
                             MainDarkroomColumn(
                                 viewModel = viewModel,
                                 state = state,
+                                imageBridgeStatus = imageBridgeStatus,
                                 isTabletSplit = false,
                                 columns = columns,
                                 savedBtnCenter = savedBtnCenter,
@@ -541,6 +544,7 @@ private fun OptiHauntStudioScreen(viewModel: OptiHauntViewModel) {
 private fun MainDarkroomColumn(
     viewModel: OptiHauntViewModel,
     state: com.example.ui.viewmodel.OptiHauntUiState,
+    imageBridgeStatus: String,
     isTabletSplit: Boolean,
     columns: Int,
     savedBtnCenter: Offset,
@@ -566,6 +570,7 @@ private fun MainDarkroomColumn(
             onSetStaleBridge = viewModel::setStaleBridgeMode,
             onSetKeepUnused = viewModel::setKeepOnVersionChangeMode,
             onClearSteerHistory = viewModel::onClearSteerHistory,
+            onOpenVerification = viewModel::openVerificationInspect,
             onSavedButtonPositioned = onSavedBtnPositioned
         )
 
@@ -573,10 +578,12 @@ private fun MainDarkroomColumn(
             state = state,
             columns = columns,
             savedTargetOffset = savedBtnCenter,
+            imageBridgeStatus = imageBridgeStatus,
             onRecoverAutosave = viewModel::recoverAutosave,
             onDismissRecovery = viewModel::dismissRecovery,
             onSelectMedium = viewModel::setImageMedium,
             onOpenStyleStudio = { viewModel.openModal(StudioModal.StyleStudio) },
+            onOpenVerification = viewModel::openVerificationInspect,
             onToggleUpvote = viewModel::onToggleUpvote,
             onToggleStar = viewModel::onToggleStar,
             onTogglePin = viewModel::onTogglePin,

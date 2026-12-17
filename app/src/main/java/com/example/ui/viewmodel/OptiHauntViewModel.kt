@@ -66,6 +66,7 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val verificationState: StateFlow<VerificationChallengeState> = bridge.verificationState
+    val imageBridgeStatus: StateFlow<String> = bridge.imageStatus
 
     private val promptTimingSamples = mutableListOf<Pair<Long, Long>>()
     private val imageTimingSamples = mutableListOf<Pair<Long, Long>>()
@@ -78,6 +79,7 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
     private var pendingUndo: PendingUndoAction? = null
     private var lastFreshRetryAtMs: Long = 0L
     private var lastBrainstormFailAtMs: Long = 0L
+    private var lastImageFailToastAtMs: Long = 0L
 
     init {
         viewModelScope.launch {
@@ -108,6 +110,7 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
     fun attachVerificationView(container: ViewGroup) = bridge.attachForVerification(container)
     fun detachVerificationView() = bridge.detachVerificationToBackground()
     fun dismissVerification() = bridge.dismissVerificationManually()
+    fun openVerificationInspect() = bridge.openManualVerification()
 
     private fun startTickAndSchedulerLoop() {
         viewModelScope.launch {
@@ -417,6 +420,11 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
                 // Brief cooldown if a worker fails rapidly so transient errors don't drain the queue instantly
                 if (completedAt - workerStartedAt < 2_000L) {
                     delay(2_000L)
+                }
+                val failNow = System.currentTimeMillis()
+                if (failNow - lastImageFailToastAtMs >= 12_000L) {
+                    lastImageFailToastAtMs = failNow
+                    showToast("Image failed: ${err.message ?: "error"}", isError = true)
                 }
                 _uiState.update { st ->
                     val curPrompt = st.prompts[promptId]

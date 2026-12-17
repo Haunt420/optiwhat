@@ -109,6 +109,9 @@ class PerchanceAiBridge(private val appContext: Context) {
     private val _verificationState = MutableStateFlow(VerificationChallengeState())
     val verificationState: StateFlow<VerificationChallengeState> = _verificationState.asStateFlow()
 
+    private val _imageStatus = MutableStateFlow("")
+    val imageStatus: StateFlow<String> = _imageStatus.asStateFlow()
+
     private val textCallbacks = ConcurrentHashMap<String, (PerchanceTextChunk) -> Unit>()
     private val imageWaiters = ConcurrentHashMap<String, (Result<PerchanceImageResult>) -> Unit>()
 
@@ -185,7 +188,22 @@ class PerchanceAiBridge(private val appContext: Context) {
 
     fun dismissVerificationManually() {
         _verificationState.value = VerificationChallengeState(active = false)
+        mainHandler.post {
+            webView?.evaluateJavascript("window.optihauntSetManualInspect && window.optihauntSetManualInspect(false);", null)
+        }
         detachVerificationToBackground()
+    }
+
+    fun openManualVerification(reason: String = "Inspect or complete Perchance verification if prompted below, then tap Done.") {
+        _verificationState.value = VerificationChallengeState(
+            active = true,
+            channel = "manual",
+            reason = reason
+        )
+        mainHandler.post {
+            initWebViewInternal()
+            webView?.evaluateJavascript("window.optihauntSetManualInspect && window.optihauntSetManualInspect(true);", null)
+        }
     }
 
     private fun backgroundLayoutParams() = FrameLayout.LayoutParams(
@@ -583,6 +601,9 @@ class PerchanceAiBridge(private val appContext: Context) {
         @JavascriptInterface
         fun onVerificationState(channel: String, active: Boolean, reason: String) {
             val current = _verificationState.value
+            if (!active && current.active && current.channel == "manual") {
+                return
+            }
             if (!active && current.active && current.channel.isNotEmpty() && current.channel != channel) {
                 return
             }
@@ -592,9 +613,14 @@ class PerchanceAiBridge(private val appContext: Context) {
                 reason = if (active) reason else ""
             )
         }
+
+        @JavascriptInterface
+        fun onImageStatus(status: String) {
+            _imageStatus.value = status
+        }
     }
 
-    private fun buildBridgeHtml(): String = """
+    internal fun buildBridgeHtml(): String = """
 <!DOCTYPE html>
 <html>
 <head>
@@ -602,7 +628,9 @@ class PerchanceAiBridge(private val appContext: Context) {
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <style>
   html, body { margin:0; padding:0; width:100%; height:100%; background:#0b0b0b; color:#f2f2f2; font-family:sans-serif; overflow:auto; }
-  .verify-host { width:100%; min-height:320px; border:0; background:#141414; display:block; }
+  .verify-host { position:fixed; top:0; left:0; width:100%; height:100%; border:0; background:#141414; opacity:0; pointer-events:none; z-index:1; }
+  .verify-host.active-challenge { opacity:1 !important; pointer-events:auto !important; z-index:9999 !important; }
+  body.manual-inspect .verify-host { position:relative !important; width:100%; height:340px; opacity:1 !important; pointer-events:auto !important; z-index:10 !important; margin-bottom:8px; display:block; }
 </style>
 </head>
 <body>
@@ -627,7 +655,6 @@ class PerchanceAiBridge(private val appContext: Context) {
     textIframe.id = "aiTextPluginEmbedIframe";
     textIframe.src = TEXT_ORIGIN + "/embed";
     textIframe.className = "verify-host";
-    textIframe.style.cssText = "width:100%;height:340px;border:0;";
     document.body.prepend(textIframe);
     if (!cacheBustArmed) {
       cacheBustArmed = true;
@@ -666,15 +693,48 @@ class PerchanceAiBridge(private val appContext: Context) {
   const activeImages = new Map();      // requestId -> entry
   const iframeIdToReqId = new Map();   // privateIframeId -> requestId
 
+  function reportImageStatus(msg) {
+    try { AndroidBridge.onImageStatus(String(msg || "")); } catch (ex) {}
+  }
+
+  function setActiveChallenge(el, active) {
+    if (!el) return;
+    if (active) el.classList.add("active-challenge");
+    else el.classList.remove("active-challenge");
+  }
+
+  window.optihauntSetManualInspect = function(enabled) {
+    if (enabled) document.body.classList.add("manual-inspect");
+    else document.body.classList.remove("manual-inspect");
+  };
+
   function failEncoderEvent(ev) {
     try {
       ev.source.postMessage({ type: "textEncoderResult", key: ev.data.key, error: "host_load" }, IMAGE_ORIGIN);
     } catch (ex) {}
   }
 
+  function blobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error("Failed converting image blob"));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function resolveImageDataUrl(rawUrl) {
+    if (!rawUrl || typeof rawUrl !== "string") return "";
+    if (rawUrl.startsWith("data:") && rawUrl.includes("base64,")) return rawUrl;
+    const resp = await fetch(rawUrl);
+    const blob = await resp.blob();
+    return await blobToDataUrl(blob);
+  }
+
   function loadTextEncoder() {
     if (encHost || encLoading) return;
     encLoading = true;
+    reportImageStatus("Loading encoder…");
     let timer = 0;
     const url = IMAGE_ORIGIN + "/text-encoder/host.js?cloudflareCacheEverything=true" + (encTries ? "&try=" + encTries : "");
     Promise.race([
@@ -682,18 +742,22 @@ class PerchanceAiBridge(private val appContext: Context) {
       new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("timeout")), 20000); })
     ]).then(m => {
       clearTimeout(timer);
+      encLoading = false;
       encHost = m.createHost({ serverOrigin: IMAGE_ORIGIN });
+      reportImageStatus("Encoder ready");
       for (const ev of encWaiting.splice(0)) encHost.receive(ev, true);
-    }).catch(() => {
+    }).catch((err) => {
       clearTimeout(timer);
-      if (++encTries < 2) {
+      if (++encTries < 3) {
         encLoading = false;
+        reportImageStatus("Retrying encoder (" + encTries + ")…");
         setTimeout(loadTextEncoder, 1000);
         return;
       }
       encTries = 0;
       encLoading = false;
       encFailedAt = performance.now();
+      reportImageStatus("Encoder load failed: " + (err && err.message ? err.message : "network"));
       for (const ev of encWaiting.splice(0)) failEncoderEvent(ev);
     });
   }
@@ -756,15 +820,30 @@ class PerchanceAiBridge(private val appContext: Context) {
       verifyOnly: false,
       iframeId: iframeId,
       hideGalleryButtons: true,
-      removeBackground: false
+      removeBackground: false,
+      referenceImage: null
     };
     const ifr = document.createElement("iframe");
     ifr.id = iframeId;
     ifr.className = "verify-host " + iframeId;
-    ifr.style.cssText = "width:100%;height:360px;border:0;";
     ifr.src = IMAGE_ORIGIN + "/embed#" + encodeURIComponent(JSON.stringify(hashData));
-    activeImages.set(cfg.requestId, { iframe: ifr, iframeId: iframeId, requestId: cfg.requestId, prompt: cfg.prompt });
+    const entry = {
+      iframe: ifr,
+      iframeId: iframeId,
+      requestId: cfg.requestId,
+      prompt: cfg.prompt,
+      gotReadyForData: false
+    };
+    activeImages.set(cfg.requestId, entry);
     iframeIdToReqId.set(iframeId, cfg.requestId);
+    reportImageStatus("Connecting to Perchance…");
+    ifr.addEventListener("load", () => {
+      setTimeout(() => {
+        if (activeImages.has(cfg.requestId) && !entry.gotReadyForData) {
+          reportImageStatus("Waiting for embed (tap Verify if stuck)");
+        }
+      }, 6000);
+    });
     document.body.appendChild(ifr);
   };
 
@@ -817,9 +896,10 @@ class PerchanceAiBridge(private val appContext: Context) {
         }
       }
       if (d.type === "verifying" || d.type === "verifyUser") {
-        try { textIframe && textIframe.scrollIntoView(); } catch (ex) {}
+        setActiveChallenge(textIframe, true);
         AndroidBridge.onVerificationState("text", true, "Perchance needs quick human verification for text generation.");
       } else if (d.type === "verified") {
+        setActiveChallenge(textIframe, false);
         AndroidBridge.onVerificationState("text", false, "");
       }
 
@@ -860,16 +940,23 @@ class PerchanceAiBridge(private val appContext: Context) {
         }));
       }
     } else if (e.origin === IMAGE_ORIGIN) {
-      if (d.type === "textEncoderRequest" && typeof d.key === "string") {
+      // CRITICAL: forward ALL textEncoder* messages (Request, Got, Gone, Wrong) to encHost!
+      if (typeof d.type === "string" && d.type.startsWith("textEncoder")) {
         if (encHost) {
           encHost.receive(e);
-        } else if (encWaiting.length < 256) {
+        } else if (d.type === "textEncoderRequest" && typeof d.key === "string" && encWaiting.length < 256) {
           try { e.source.postMessage({ type: "textEncoderAck", key: d.key }, IMAGE_ORIGIN); } catch (ex) {}
-          if (performance.now() - encFailedAt < 1000 * 60 * 5) {
+          if (performance.now() - encFailedAt < 15000) {
             failEncoderEvent(e);
           } else {
             encWaiting.push(e);
             loadTextEncoder();
+          }
+        } else if (d.type === "textEncoderGone" && typeof d.key === "string") {
+          for (let i = encWaiting.length - 1; i >= 0; i--) {
+            if (encWaiting[i].data && encWaiting[i].data.key === d.key && encWaiting[i].source === e.source) {
+              encWaiting.splice(i, 1);
+            }
           }
         }
         return;
@@ -878,13 +965,23 @@ class PerchanceAiBridge(private val appContext: Context) {
       const entry = findImageEntry(d, e.source);
 
       if ((d.type === "readyForData" || d.readyForData) && e.source) {
+        if (entry) entry.gotReadyForData = true;
         const frameId = (entry && entry.iframeId) || d.id || "";
+        reportImageStatus("Rendering on Perchance…");
         try { e.source.postMessage({ type: "originNotify", frameId: frameId }, IMAGE_ORIGIN); } catch (ex) {}
       }
-      if (d.type === "verifying" || d.type === "verifyUser" || d.type === "ticketNeedsInteraction" || d.type === "needsInteraction" || d.verifyUser === true) {
-        try { entry && entry.iframe && entry.iframe.scrollIntoView(); } catch (ex) {}
+      if (
+        d.type === "verifying" ||
+        d.type === "verifyUser" ||
+        d.type === "ticketNeedsInteraction" ||
+        d.type === "needsInteraction" ||
+        d.type === "verifyRequired" ||
+        d.verifyUser === true
+      ) {
+        if (entry && entry.iframe) setActiveChallenge(entry.iframe, true);
         AndroidBridge.onVerificationState("image", true, "Perchance needs quick human verification for image generation.");
       } else if (d.type === "verified") {
+        if (entry && entry.iframe) setActiveChallenge(entry.iframe, false);
         AndroidBridge.onVerificationState("image", false, "");
       }
 
@@ -896,23 +993,35 @@ class PerchanceAiBridge(private val appContext: Context) {
         iframeIdToReqId.delete(entry.iframeId);
         try { entry.iframe.remove(); } catch (ex) {}
         AndroidBridge.onVerificationState("image", false, "");
+        reportImageStatus("");
         const rawSeed = (d.seedUsed != null) ? Number(d.seedUsed)
           : ((d.inputs && d.inputs.seed != null) ? Number(d.inputs.seed) : -1);
-        AndroidBridge.onImageResult(JSON.stringify({
-          requestId: reqId,
-          ok: true,
-          dataUrl: d.dataUrl || "",
-          seed: Number.isFinite(rawSeed) ? Math.trunc(rawSeed) : -1,
-          prompt: entry.prompt
-        }));
+        const seedVal = Number.isFinite(rawSeed) ? Math.trunc(rawSeed) : -1;
+        resolveImageDataUrl(d.dataUrl || "").then(dataUrl => {
+          AndroidBridge.onImageResult(JSON.stringify({
+            requestId: reqId,
+            ok: true,
+            dataUrl: dataUrl,
+            seed: seedVal,
+            prompt: entry.prompt
+          }));
+        }).catch(err => {
+          AndroidBridge.onImageResult(JSON.stringify({
+            requestId: reqId,
+            ok: false,
+            error: (err && err.message) ? err.message : "Image decode failed"
+          }));
+        });
       } else if (d.type === "failed" || d.type === "error" || d.failed === true) {
         activeImages.delete(reqId);
         iframeIdToReqId.delete(entry.iframeId);
         try { entry.iframe.remove(); } catch (ex) {}
+        const errText = d.message || d.reason || d.error || "Image generation failed";
+        reportImageStatus(errText);
         AndroidBridge.onImageResult(JSON.stringify({
           requestId: reqId,
           ok: false,
-          error: d.message || d.reason || d.error || "Image generation failed"
+          error: errText
         }));
       }
     }

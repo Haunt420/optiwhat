@@ -111,10 +111,12 @@ fun FeedGridSection(
     state: OptiHauntUiState,
     columns: Int,
     savedTargetOffset: Offset,
+    imageBridgeStatus: String,
     onRecoverAutosave: () -> Unit,
     onDismissRecovery: () -> Unit,
     onSelectMedium: (ImageMedium) -> Unit,
     onOpenStyleStudio: () -> Unit,
+    onOpenVerification: () -> Unit,
     onToggleUpvote: (String) -> Unit,
     onToggleStar: (String) -> Unit,
     onTogglePin: (String) -> Unit,
@@ -290,7 +292,16 @@ fun FeedGridSection(
             }
         }
 
-        // Floating ↓ Newest / Loading / Paused status pill
+        // Floating ↓ Newest / Loading / Cooling status pill
+        val coolingRemainSec = remember(state.prompts, state.instVersion, state.nowTickMs, state.started, state.running, state.pausedImages, state.activeBusyWorkers) {
+            if (!state.started || !state.running || state.pausedImages || state.activeBusyWorkers > 0) 0
+            else {
+                val earliest = state.prompts.values
+                    .filter { !it.stale && it.ver == state.instVersion && it.readyAt > state.nowTickMs }
+                    .minOfOrNull { it.readyAt }
+                if (earliest != null) (((earliest - state.nowTickMs) + 999L) / 1000L).toInt().coerceAtLeast(1) else 0
+            }
+        }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -298,7 +309,7 @@ fun FeedGridSection(
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 12.dp)
         ) {
-            if (state.activeBusyWorkers > 0 || state.isWritingPrompts) {
+            if (state.activeBusyWorkers > 0 || state.isWritingPrompts || coolingRemainSec > 0) {
                 Surface(
                     color = SurfaceElevated.copy(alpha = 0.94f),
                     shape = RoundedCornerShape(20.dp),
@@ -314,12 +325,34 @@ fun FeedGridSection(
                             color = EmeraldPrimary
                         )
                         Spacer(Modifier.width(6.dp))
+                        val statusMsg = when {
+                            state.activeBusyWorkers > 0 && imageBridgeStatus.isNotBlank() ->
+                                "Generating ${state.activeBusyWorkers}/${state.params.parallel} · $imageBridgeStatus"
+                            state.activeBusyWorkers > 0 ->
+                                "Generating ${state.activeBusyWorkers}/${state.params.parallel}"
+                            state.isWritingPrompts -> "Writing prompts…"
+                            else -> "Starting images in ${coolingRemainSec}s…"
+                        }
                         Text(
-                            text = if (state.isWritingPrompts) "Writing prompts…"
-                            else "Generating ${state.activeBusyWorkers}/${state.params.parallel}",
+                            text = statusMsg,
                             fontSize = 11.sp,
-                            color = TextPrimary
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
+                        if (state.activeBusyWorkers > 0) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "Verify",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AmberGold,
+                                modifier = Modifier
+                                    .clickable { onOpenVerification() }
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .testTag("feed_verify_bridge_btn")
+                            )
+                        }
                     }
                 }
             }

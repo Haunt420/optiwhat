@@ -115,6 +115,7 @@ fun TopStudioBar(
     onSetStaleBridge: (StaleBridgeMode) -> Unit,
     onSetKeepUnused: (KeepOnVersionChangeMode) -> Unit,
     onClearSteerHistory: () -> Unit,
+    onOpenVerification: () -> Unit,
     onSavedButtonPositioned: (Offset) -> Unit
 ) {
     var showResMenu by remember { mutableStateOf(false) }
@@ -432,6 +433,13 @@ fun TopStudioBar(
                             onClick = {
                                 showToolsMenu = false
                                 onClearSteerHistory()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("🛡 Verify Perchance / Check Bridge", color = TextPrimary) },
+                            onClick = {
+                                showToolsMenu = false
+                                onOpenVerification()
                             }
                         )
                     }
