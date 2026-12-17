@@ -119,7 +119,7 @@ class PerchanceAiBridge(private val appContext: Context) {
     private var hostContainer: ViewGroup? = null
 
     @Volatile
-    private var forceSafeWasm: Boolean = isProbablyEmulator()
+    private var forceSafeWasm: Boolean = true
 
     @Volatile
     private var lastRendererCrashAtMs: Long = 0L
@@ -130,7 +130,8 @@ class PerchanceAiBridge(private val appContext: Context) {
     }
 
     fun diagnosticsSummary(): String {
-        return "initialized=$initialized hasWebView=${webView != null} forceSafeWasm=$forceSafeWasm " +
+        val ultraSafe = AppDebugLogger.shouldUseUltraSafeFallback()
+        return "initialized=$initialized hasWebView=${webView != null} forceSafeWasm=$forceSafeWasm ultraSafe=$ultraSafe " +
             "textCallbacks=${textCallbacks.size} imageWaiters=${imageWaiters.size} " +
             "verify=${_verificationState.value.active}:${_verificationState.value.channel} " +
             "imgStatus='${_imageStatus.value}'"
@@ -215,15 +216,17 @@ class PerchanceAiBridge(private val appContext: Context) {
             readyDeferred = CompletableDeferred()
         }
 
+        val ultraSafe = AppDebugLogger.shouldUseUltraSafeFallback()
         AppDebugLogger.memSnapshot("before_webview_init")
         AppDebugLogger.bridge(
             "WebView",
-            "initWebViewInternal emulator=${isProbablyEmulator()} forceSafeWasm=$forceSafeWasm hostAttached=${hostContainer != null}"
+            "initWebViewInternal emulator=${isProbablyEmulator()} forceSafeWasm=$forceSafeWasm ultraSafe=$ultraSafe " +
+                "crashStreak=${AppDebugLogger.nativeCrashStreak()} hostAttached=${hostContainer != null}"
         )
 
         val wv = WebView(mutableContext).apply {
-            if (isProbablyEmulator()) {
-                // Avoid hardware SurfaceControl / rendernode allocation issues on headless emulators
+            if (isProbablyEmulator() || ultraSafe) {
+                // Avoid hardware SurfaceControl / rendernode allocation issues on emulators or after native crash fallback
                 setLayerType(View.LAYER_TYPE_SOFTWARE, null)
             }
             settings.javaScriptEnabled = true
@@ -241,15 +244,27 @@ class PerchanceAiBridge(private val appContext: Context) {
         wv.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
                 consoleMessage?.let {
-                    val lvl = when (it.messageLevel()) {
-                        ConsoleMessage.MessageLevel.ERROR -> "E"
-                        ConsoleMessage.MessageLevel.WARNING -> "W"
-                        else -> "D"
-                    }
+                    val rawMsg = it.message().orEmpty()
                     val src = it.sourceId()?.substringAfterLast('/')?.take(40) ?: "js"
-                    AppDebugLogger.log(lvl, "WebConsole", "$src:${it.lineNumber()} ${it.message().take(450)}")
-                    if (it.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
-                        Log.w(TAG, "JS[${it.lineNumber()}]: ${it.message()}")
+                    // Filter noisy Cloudflare Turnstile anti-devtools console probes so diagnostics stay readable
+                    val isTurnstileDevtoolsProbe = src.startsWith("normal") && (
+                        rawMsg.contains("%c%") ||
+                            rawMsg == "Error" ||
+                            rawMsg == "console.groupEnd" ||
+                            rawMsg.startsWith("[object ") ||
+                            rawMsg.startsWith("_") ||
+                            rawMsg.trimStart().startsWith(":")
+                        )
+                    if (!isTurnstileDevtoolsProbe) {
+                        val lvl = when (it.messageLevel()) {
+                            ConsoleMessage.MessageLevel.ERROR -> "E"
+                            ConsoleMessage.MessageLevel.WARNING -> "W"
+                            else -> "D"
+                        }
+                        AppDebugLogger.log(lvl, "WebConsole", "$src:${it.lineNumber()} ${rawMsg.take(450)}")
+                    }
+                    if (it.messageLevel() == ConsoleMessage.MessageLevel.ERROR && !isTurnstileDevtoolsProbe) {
+                        Log.w(TAG, "JS[${it.lineNumber()}]: $rawMsg")
                     }
                 }
                 return true
@@ -290,6 +305,16 @@ class PerchanceAiBridge(private val appContext: Context) {
                         "OK",
                         mapOf("Cache-Control" to "no-store"),
                         ByteArrayInputStream(buildBridgeHtml().toByteArray(Charsets.UTF_8))
+                    )
+                }
+                if (url == "$BRIDGE_ORIGIN/favicon.ico") {
+                    return WebResourceResponse(
+                        "image/x-icon",
+                        "UTF-8",
+                        204,
+                        "No Content",
+                        mapOf("Cache-Control" to "max-age=86400"),
+                        ByteArrayInputStream(ByteArray(0))
                     )
                 }
                 return null
@@ -607,6 +632,22 @@ class PerchanceAiBridge(private val appContext: Context) {
         }
 
         @JavascriptInterface
+        fun onDebugCritical(level: String, tag: String, message: String) {
+            val lvl = when (level.uppercase()) {
+                "E", "F" -> "E"
+                "W" -> "W"
+                "M" -> "M"
+                else -> "B"
+            }
+            AppDebugLogger.log(lvl, "JS/$tag", message, fsync = true)
+        }
+
+        @JavascriptInterface
+        fun onImagePipelineActive() {
+            AppDebugLogger.markImagePipelineActive()
+        }
+
+        @JavascriptInterface
         fun onImageResult(jsonStr: String) {
             var reqId = ""
             runCatching {
@@ -634,6 +675,7 @@ class PerchanceAiBridge(private val appContext: Context) {
                 }
                 val actualSeed = obj.optLong("seed", -1L)
                 val prompt = obj.optString("prompt", "")
+                AppDebugLogger.markImagePipelineHealthy()
                 AppDebugLogger.bridge("BridgeImage", "onImageResult OK reqId=$reqId bytes=${bytes.size} seed=$actualSeed")
                 waiter(Result.success(PerchanceImageResult(bytes, actualSeed, prompt)))
             }.onFailure { err ->
@@ -695,9 +737,16 @@ class PerchanceAiBridge(private val appContext: Context) {
   const TEXT_ORIGIN = "$TEXT_SERVER_ORIGIN";
   const IMAGE_ORIGIN = "$IMAGE_SERVER_ORIGIN";
   const FORCE_SAFE_WASM = $forceSafeWasm;
+  const ULTRA_SAFE_MODE = ${AppDebugLogger.shouldUseUltraSafeFallback()};
 
-  function jsLog(lvl, tag, msg) {
-    try { AndroidBridge.onDebugLog(lvl, tag, String(msg || "")); } catch (ex) {}
+  function jsLog(lvl, tag, msg, critical) {
+    try {
+      if (critical && AndroidBridge.onDebugCritical) {
+        AndroidBridge.onDebugCritical(lvl, tag, String(msg || ""));
+      } else {
+        AndroidBridge.onDebugLog(lvl, tag, String(msg || ""));
+      }
+    } catch (ex) {}
   }
   function jsMemNote() {
     try {
@@ -708,18 +757,23 @@ class PerchanceAiBridge(private val appContext: Context) {
     } catch (ex) { return ""; }
   }
   window.addEventListener("error", function(ev) {
-    jsLog("E", "WinError", (ev.message || "error") + " @" + (ev.filename || "?") + ":" + (ev.lineno || 0));
+    jsLog("E", "WinError", (ev.message || "error") + " @" + (ev.filename || "?") + ":" + (ev.lineno || 0), true);
   });
   window.addEventListener("unhandledrejection", function(ev) {
     const r = ev && ev.reason ? (ev.reason.stack || ev.reason.message || String(ev.reason)) : "unknown";
-    jsLog("E", "UnhandledRejection", r.slice(0, 400));
+    jsLog("E", "UnhandledRejection", r.slice(0, 400), true);
   });
-  jsLog("B", "Boot", "Bridge JS started safeWasm=" + FORCE_SAFE_WASM + " hasGpu=" + (!!navigator.gpu) + " " + jsMemNote());
+  jsLog("B", "Boot", "Bridge JS started safeWasm=" + FORCE_SAFE_WASM + " ultraSafe=" + ULTRA_SAFE_MODE + " hadGpu=" + (!!navigator.gpu) + " " + jsMemNote(), true);
 
-  // Prevent buggy/headless WebView GPU/WebGL2 drivers from natively crashing Chromium when host.js probes encoder backends
+  // Prevent Chromium WebView in-process GPU (Dawn/Vulkan WebGPU or Adreno WebGL2) native SIGSEGVs
+  // by disabling GPU/WebGL on the bridge window AND forcing Perchance text-encoder Worker onto safe CPU WASM.
   if (FORCE_SAFE_WASM) {
     try {
       Object.defineProperty(navigator, "gpu", { get: () => undefined, configurable: true });
+    } catch (ex) {}
+    try {
+      Object.defineProperty(window, "WebGL2RenderingContext", { get: () => undefined, configurable: true });
+      Object.defineProperty(window, "WebGLRenderingContext", { get: () => undefined, configurable: true });
     } catch (ex) {}
     try {
       const origGetContext = HTMLCanvasElement.prototype.getContext;
@@ -730,6 +784,83 @@ class PerchanceAiBridge(private val appContext: Context) {
         return origGetContext.call(this, type, attrs);
       };
     } catch (ex) {}
+    try {
+      if (typeof OffscreenCanvas !== "undefined") {
+        const origOffGetCtx = OffscreenCanvas.prototype.getContext;
+        OffscreenCanvas.prototype.getContext = function(type, attrs) {
+          if (type === "webgl2" || type === "webgl" || type === "experimental-webgl") {
+            return null;
+          }
+          return origOffGetCtx.call(this, type, attrs);
+        };
+      }
+    } catch (ex) {}
+  }
+
+  // Intercept text-encoder Worker spawn/init so host.js never initializes WebGPU or WebGL2 inside Android WebView
+  const OrigWorker = window.Worker;
+  if (typeof OrigWorker === "function") {
+    const PatchedWorker = function(scriptURL, options) {
+      const w = new OrigWorker(scriptURL, options);
+      const isTextEnc = options && options.name === "text-encoder";
+      if (isTextEnc) {
+        jsLog("B", "EncWorker", "spawned name=text-encoder ultraSafe=" + ULTRA_SAFE_MODE + " " + jsMemNote(), true);
+        try {
+          w.addEventListener("message", function(ev) {
+            const m = ev && ev.data;
+            if (!m || typeof m !== "object") return;
+            if (m.type === "backend" || m.type === "progress" || m.type === "running" || m.type === "ran" || m.type === "reset" || m.type === "restart") {
+              jsLog(
+                "B",
+                "EncWorker",
+                "msg type=" + m.type +
+                  (m.backend ? " backend=" + m.backend : "") +
+                  (m.build ? " build=" + m.build : "") +
+                  (m.phase ? " phase=" + m.phase : "") +
+                  (m.why ? " why=" + m.why : "") +
+                  " " + jsMemNote(),
+                m.type === "backend" || m.type === "restart" || m.type === "reset"
+              );
+            } else if (m.type === "gl") {
+              jsLog("W", "EncWorker", "gl msg op=" + m.op, true);
+            } else if (m.type === "result") {
+              jsLog(m.error ? "W" : "B", "EncWorker", "result ok=" + (!!m.result) + (m.error ? " err=" + m.error : "") + " " + jsMemNote(), true);
+            }
+          });
+          w.addEventListener("error", function(ev) {
+            jsLog("E", "EncWorker", "worker onerror: " + (ev && ev.message ? ev.message : "unknown"), true);
+          });
+        } catch (ex) {}
+        const origPost = w.postMessage.bind(w);
+        w.postMessage = function(msg, transfer) {
+          try {
+            if (FORCE_SAFE_WASM && msg && typeof msg === "object" && msg.type === "init" && msg.settings && typeof msg.settings === "object") {
+              msg.settings.backend = "wasm";
+              msg.settings.left = ["webgpu", "webgl"];
+              msg.settings.gl = false;
+              msg.settings.wasmOom = false;
+              msg.settings.threads = 1;
+              if (ULTRA_SAFE_MODE) {
+                msg.settings.low = true;
+                msg.settings.own = true;
+              }
+              jsLog("B", "EncWorker", "init forced settings=" + JSON.stringify({
+                backend: msg.settings.backend,
+                left: msg.settings.left,
+                gl: msg.settings.gl,
+                threads: msg.settings.threads,
+                low: !!msg.settings.low,
+                own: !!msg.settings.own
+              }), true);
+            }
+          } catch (ex) {}
+          return transfer !== undefined ? origPost(msg, transfer) : origPost(msg);
+        };
+      }
+      return w;
+    };
+    PatchedWorker.prototype = OrigWorker.prototype;
+    try { window.Worker = PatchedWorker; } catch (ex) {}
   }
 
   // -------- TEXT GENERATION (exact ai-text-plugin protocol) --------
@@ -975,6 +1106,7 @@ class PerchanceAiBridge(private val appContext: Context) {
   };
 
   window.optihauntStartImage = function(cfg) {
+    try { AndroidBridge.onImagePipelineActive(); } catch (ex) {}
     loadTextEncoder();
     removeManualProbe();
     const iframeId = "id" + Math.random().toString().replace(".", "");
@@ -1193,6 +1325,7 @@ class PerchanceAiBridge(private val appContext: Context) {
       const reqId = entry.requestId;
 
       if (d.type === "finished" || d.finished === true) {
+        jsLog("B", "ImageEmbed", "finished reqId=" + reqId + " seed=" + (d.seedUsed ?? (d.inputs && d.inputs.seed)) + " " + jsMemNote(), true);
         activeImages.delete(reqId);
         iframeIdToReqId.delete(entry.iframeId);
         verifyingImgFrames.delete(entry.iframeId);
@@ -1221,6 +1354,7 @@ class PerchanceAiBridge(private val appContext: Context) {
           }));
         });
       } else if (d.type === "failed" || d.type === "error" || d.failed === true) {
+        jsLog("W", "ImageEmbed", "failed reqId=" + reqId + " reason=" + (d.message || d.reason || d.error || "unknown"), true);
         activeImages.delete(reqId);
         iframeIdToReqId.delete(entry.iframeId);
         verifyingImgFrames.delete(entry.iframeId);

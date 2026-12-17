@@ -38,8 +38,11 @@ class ExampleRobolectricTest {
     assertTrue(html.contains("background:#ffffff"))
     assertTrue(html.contains("optihauntReloadVerification"))
     assertTrue(html.contains("ensureManualProbeIfEmpty"))
-    assertTrue(html.contains("FORCE_SAFE_WASM"))
-    assertTrue(html.contains("AndroidBridge.onDebugLog"))
+    assertTrue(html.contains("FORCE_SAFE_WASM = true"))
+    assertTrue(html.contains("""msg.settings.backend = "wasm""""))
+    assertTrue(html.contains("OffscreenCanvas"))
+    assertTrue(html.contains("AndroidBridge.onDebugCritical"))
+    assertTrue(bridge.diagnosticsSummary().contains("forceSafeWasm=true"))
     assertEquals(3, OptiHauntParams().parallel)
   }
 
@@ -47,10 +50,11 @@ class ExampleRobolectricTest {
   fun `debug logger records events and targets expected git logs folder`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
     AppDebugLogger.init(context)
-    AppDebugLogger.i("TestTag", "diagnostic probe line")
+    AppDebugLogger.i("TestTag", "diagnostic \u0000probe\u001B[0;93m line\u001B[m")
     val report = AppDebugLogger.buildShareableReport("unit_test_state")
     assertEquals("/storage/emulated/0/git/logs", AppDebugLogger.TARGET_SHARED_LOGS_DIR)
     assertTrue(report.contains("diagnostic probe line"))
+    assertTrue(!report.contains("\u0000"))
     assertTrue(report.contains("unit_test_state"))
   }
 

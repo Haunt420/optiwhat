@@ -1,0 +1,242 @@
+App: com.aistudio.optihaunt.z7qkmn v1.0 (1)
+Device: samsung SM-S926U (e2q, hw=qcom, abis=arm64-v8a)
+Android: 17 (SDK 37)
+MemoryClass: standard=256MB large=512MB
+WebViewPkg: com.google.android.webview 160.0.8195.35
+TargetLogsDir: /storage/emulated/0/git/logs (granted=false)
+InternalLogsDir: /data/user/0/com.aistudio.optihaunt.z7qkmn/files/logs
+
+2026-12-17 06:18:11.324 [I/AppDebugLogger] (main) Initialized session 20261217_061811; sharedDir=/storage/emulated/0/git/logs accessible=false
+2026-12-17 06:18:11.327 [M/Memory] (main) [app_init] jvm=3MB/512MB native=6MB sysAvail=4267MB/11084MB lowMem=false
+2026-12-17 06:18:11.381 [I/Lifecycle] (main) MainActivity onCreate savedState=false
+2026-12-17 06:18:11.399 [I/Lifecycle] (main) MainActivity onResume
+2026-12-17 06:18:11.543 [B/BridgeHost] (main) attachHostContainer ctx=MainActivity hasWv=false
+2026-12-17 06:18:11.972 [I/VerifyUI] (main) overlay active=false channel=
+2026-12-17 06:19:00.726 [I/Lifecycle] (main) MainActivity onPause
+2026-12-17 06:19:01.484 [M/Memory] (main) [trim:UI_HIDDEN] jvm=9MB/512MB native=16MB sysAvail=4369MB/11084MB lowMem=false
+2026-12-17 06:19:05.070 [I/Lifecycle] (main) MainActivity onResume
+2026-12-17 06:19:24.908 [M/Memory] (main) [user_requested] jvm=14MB/512MB native=18MB sysAvail=4454MB/11084MB lowMem=false
+2026-12-17 06:19:24.918 [I/Snapshot] (main) started=false running=false pausedP=false pausedI=false ver=0 prompts=0 ready=0 tiles=0 warmed=false busy=[] modal=DebugLogs | initialized=false hasWebView=false forceSafeWasm=false textCallbacks=0 imageWaiters=0 verify=false: imgStatus=''
+2026-12-17 06:19:30.206 [I/Lifecycle] (main) MainActivity onPause
+2026-12-17 06:19:30.816 [M/Memory] (main) [trim:UI_HIDDEN] jvm=16MB/512MB native=18MB sysAvail=4422MB/11084MB lowMem=false
+2026-12-17 06:19:37.253 [I/Lifecycle] (main) MainActivity onResume
+2026-12-17 06:19:38.740 [I/Lifecycle] (main) MainActivity onPause
+2026-12-17 06:19:39.304 [M/Memory] (main) [trim:UI_HIDDEN] jvm=18MB/512MB native=17MB sysAvail=4391MB/11084MB lowMem=false
+2026-12-17 06:19:49.033 [I/Lifecycle] (main) MainActivity onResume
+2026-12-17 06:20:27.899 [I/Composer] (main) onStartClicked instLen=790
+2026-12-17 06:20:27.903 [I/Brainstorm] (main) start batch v1 steer=none instLen=790
+2026-12-17 06:20:27.910 [M/Memory] (main) [before_webview_init] jvm=17MB/512MB native=21MB sysAvail=4320MB/11084MB lowMem=false
+2026-12-17 06:20:27.912 [B/WebView] (main) initWebViewInternal emulator=false forceSafeWasm=false hostAttached=true
+2026-12-17 06:20:28.224 [B/JS/Boot] (JavaBridge) Bridge JS started safeWasm=false hasGpu=true jsHeap=10/2995MB
+2026-12-17 06:20:28.243 [B/ImageStatus] (JavaBridge) Loading encoder…
+2026-12-17 06:20:28.245 [B/JS/Encoder] (JavaBridge) loadTextEncoder start try=0 jsHeap=10/2995MB
+2026-12-17 06:20:28.255 [B/WebView] (main) onPageStarted url=https://optihaunt.perchance.org/__bridge__
+2026-12-17 06:20:28.499 [B/ImageStatus] (JavaBridge) Encoder ready
+2026-12-17 06:20:28.505 [B/JS/Encoder] (JavaBridge) encHost ready in 262ms jsHeap=10/2995MB
+2026-12-17 06:20:28.854 [B/WebView] (main) onPageFinished url=https://optihaunt.perchance.org/__bridge__
+2026-12-17 06:20:28.862 [D/WebConsole] (main) embed:246 Embed got startStream request: txt_95b31a2660ff4798 1797517228861
+2026-12-17 06:20:28.865 [D/WebConsole] (main) embed:319 ai-text-plugin inputs: [object Object]
+2026-12-17 06:20:28.869 [D/WebConsole] (main) embed:362 time=1797517228864, initial token count: 785
+2026-12-17 06:20:28.872 [D/WebConsole] (main) embed:475 token count after trimming: 785
+2026-12-17 06:20:28.875 [D/WebConsole] (main) embed:1407 existing verification underway, awaiting that one's promise.
+2026-12-17 06:20:28.879 [D/WebConsole] (main) embed:847 Starting request... 1797517228866
+2026-12-17 06:20:29.497 [D/WebConsole] (main) embed:1448 Attempted tokenless verification again. Result: [object Object]
+2026-12-17 06:20:29.500 [D/WebConsole] (main) embed:906 /api/generate returned invalid_key. verifying user...
+2026-12-17 06:20:29.507 [W/WebViewHTTP] (main) HTTP 400 for https://text-generation.perchance.org/api/verifyUser?browserId=88deb8bb1fc64ecfd510dae0539c45ac&thread=0&__cacheBust=0.2562130900575953
+2026-12-17 06:20:29.510 [W/WebViewHTTP] (main) HTTP 400 for https://text-generation.perchance.org/api/generate?browserId=88deb8bb1fc64ecfd510dae0539c45ac&userKey=&thread=0&requestId=txt_95b31a2660ff47
+2026-12-17 06:20:30.499 [D/WebConsole] (main) embed:1407 existing verification underway, awaiting that one's promise.
+2026-12-17 06:20:32.370 [D/WebConsole] (main) embed:1461 Doing turnstile verification...
+2026-12-17 06:20:32.693 [W/WebConsole] (main) api.js?onload=onloadTurnstileCallback:2 Unrecognized feature: 'xr-spatial-tracking'.
+2026-12-17 06:20:32.820 [W/WebConsole] (main) :0 Error with Permissions-Policy header: Unrecognized feature: 'hid'.
+2026-12-17 06:20:32.824 [W/WebConsole] (main) :0 Error with Permissions-Policy header: Unrecognized feature: 'serial'.
+2026-12-17 06:20:32.828 [W/WebConsole] (main) :0 Error with Permissions-Policy header: Unrecognized feature: 'usb'.
+2026-12-17 06:20:32.831 [W/WebConsole] (main) :0 Error with Permissions-Policy header: Unrecognized feature: 'xr-spatial-tracking'.
+2026-12-17 06:20:33.764 [D/WebConsole] (main) embed:1535 Waiting for token... 0 <div><div>
+2026-12-17 06:20:34.236 [D/WebConsole] (main) normal?lang=auto:1 Error
+2026-12-17 06:20:34.242 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:20:34.246 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:20:34.249 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:20:34.252 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:20:34.256 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:20:34.260 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:20:34.264 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:20:34.267 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:20:34.270 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:20:34.273 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:20:34.276 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:20:34.280 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:20:34.283 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:20:34.286 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:20:34.290 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object NodeList]
+2026-12-17 06:20:34.294 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object NodeList]
+2026-12-17 06:20:34.297 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object DOMTokenList]
+2026-12-17 06:20:34.302 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object DOMTokenList]
+2026-12-17 06:20:34.305 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object HTMLCollection]
+2026-12-17 06:20:34.308 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object HTMLCollection]
+2026-12-17 06:20:34.311 [D/WebConsole] (main) normal?lang=auto:1 _fcb941aaee68c516cf63ccd4
+2026-12-17 06:20:34.314 [D/WebConsole] (main) normal?lang=auto:1 _fcb941aaee68c516cf63ccd4
+2026-12-17 06:20:34.317 [D/WebConsole] (main) normal?lang=auto:1 _118af9a185f06319d6882745
+2026-12-17 06:20:34.319 [D/WebConsole] (main) normal?lang=auto:1 _118af9a185f06319d6882745
+2026-12-17 06:20:34.322 [D/WebConsole] (main) normal?lang=auto:1 [object HTMLAnchorElement]
+2026-12-17 06:20:34.326 [D/WebConsole] (main) normal?lang=auto:1 [object HTMLAnchorElement]
+2026-12-17 06:20:34.329 [D/WebConsole] (main) normal?lang=auto:1  : 1
+2026-12-17 06:20:34.332 [D/WebConsole] (main) normal?lang=auto:1  : 1
+2026-12-17 06:20:34.335 [D/WebConsole] (main) normal?lang=auto:1 %c%o: 1
+2026-12-17 06:20:34.338 [D/WebConsole] (main) normal?lang=auto:1 %c%o: 1
+2026-12-17 06:20:34.341 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:20:34.343 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:20:34.345 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:20:34.348 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:20:34.350 [D/WebConsole] (main) normal?lang=auto:1  _a1021d53582b6992dab8ed9a: _713dd6ece679700e636cd4f1
+2026-12-17 06:20:34.353 [D/WebConsole] (main) normal?lang=auto:1  _a1021d53582b6992dab8ed9a: _713dd6ece679700e636cd4f1
+2026-12-17 06:20:34.355 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:20:34.358 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:20:34.360 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent _a1021d53582b6992dab8ed9a: _713dd6ece679700e636cd4f1
+2026-12-17 06:20:34.362 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent _a1021d53582b6992dab8ed9a: _713dd6ece679700e636cd4f1
+2026-12-17 06:20:34.365 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:20:34.367 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:20:34.369 [E/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:20:34.371 [E/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:20:34.374 [E/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:20:34.376 [E/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:20:34.379 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:20:34.381 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:20:34.383 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:20:34.385 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:20:34.385 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:20:34.387 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:20:34.389 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:20:34.391 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:20:34.394 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent _a1021d53582b6992dab8ed9a: _713dd6ece679700e636cd4f1
+2026-12-17 06:20:34.397 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent _a1021d53582b6992dab8ed9a: _713dd6ece679700e636cd4f1
+2026-12-17 06:20:34.399 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:20:34.402 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:20:34.405 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:20:34.408 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:20:34.411 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:20:34.413 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:20:34.417 [W/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:20:34.420 [W/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:20:34.423 [W/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:20:34.428 [W/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:20:34.431 [D/WebConsole] (main) normal?lang=auto:1 console.groupEnd
+2026-12-17 06:20:34.731 [D/WebConsole] (main) embed:1535 Waiting for token... 1 <div><div>
+2026-12-17 06:20:35.080 [W/WebConsole] (main) normal?lang=auto:1 OTS parsing error: Size of decompressed WOFF 2.0 is less than compressed size
+2026-12-17 06:20:35.384 [W/WebConsole] (main) normal?lang=auto:1 WebGL: INVALID_VALUE: getVertexAttrib: index out of range
+2026-12-17 06:20:35.526 [W/WebConsole] (main) normal?lang=auto:0 No available adapters.
+2026-12-17 06:20:35.745 [D/WebConsole] (main) embed:1535 Waiting for token... 2 <div><div>
+2026-12-17 06:20:35.951 [D/WebConsole] (main) embed:1510 ✅ Got turnstile token: 1.FVi3OFDnONNySFhpvFLXG8bGu_NSJYarHgJKUgtR-_3gKYZRv1qXa-8sUY_r7LitnUr3WZmGlgvdBuq1as4-4dU2lOBZeBNZsila_6obI4cFxgoxwka6cjX_Km3CrlezARB7cvmp2amPWUNFl7qDJUbEHY8EaxH-NgXINA-DbrLqfHkfChfu5tlyn6V6-uaPUz7mrgDK7W-FtlmKSv-2GsBPnjjfpY1Fvqd6dF2F9zWFhe5-n_ZZvjRV4KWva_P4GSfnPkOa3CBXPw7kKsy9BbA3RDP7ELZqy4X0fiNrrRnSIc8kYT-t8GuXZZaVjrjRHEZD6tzx2Iq3F--IFfSm6PvI43y8417X2-izjVOIhRYeE4pXeU3wF4HMEd_SDxZQDZflv444N1fvyjhhlK9CVo0QglMlmK4ROP00ToKII
+2026-12-17 06:20:36.104 [D/WebConsole] (main) embed:1577 Verification succeeded.
+2026-12-17 06:20:36.108 [B/Verify] (JavaBridge) onVerificationState channel=text active=false currentActive=false: reason=
+2026-12-17 06:20:36.112 [D/WebConsole] (main) embed:847 Starting request... 1797517236102
+2026-12-17 06:20:48.499 [W/WebViewHTTP] (main) HTTP 522 for https://optihaunt.perchance.org/favicon.ico
+2026-12-17 06:20:51.402 [D/WebConsole] (main) embed:1017 generatedText=A raw, visceral photograph captured on {35mm film|Kodak Portra 400} using a {Leica M6|Canon AE-1}, depicting the brutal scene in a {damp, torch-lit dungeon|cavernous obsidian vault}; the three bloodthirsty elite Tormentor demons are relentlessly violating Lena, an 18-year-old caucasian female with a lean athletic build, pale creamy skin, and {blonde chaotic tangled hair|matted golden hair} and blue eyes, wearing her oversized white 
+2026-12-17 06:20:51.407 [D/WebConsole] (main) embed:544 Finished streaming result back to parent.
+2026-12-17 06:20:51.413 [I/Brainstorm] (main) batch OK count=6 elapsed=23505ms batchId=b_9e8dc09618
+2026-12-17 06:20:52.255 [I/Brainstorm] (main) start batch v1 steer=none instLen=790
+2026-12-17 06:20:52.372 [D/WebConsole] (main) embed:246 Embed got startStream request: txt_76cc841fb0cf46c9 1797517252368
+2026-12-17 06:20:52.375 [D/WebConsole] (main) embed:319 ai-text-plugin inputs: [object Object]
+2026-12-17 06:20:52.376 [D/WebConsole] (main) embed:362 time=1797517252369, initial token count: 806
+2026-12-17 06:20:52.377 [D/WebConsole] (main) embed:475 token count after trimming: 806
+2026-12-17 06:20:52.378 [D/WebConsole] (main) embed:847 Starting request... 1797517252370
+2026-12-17 06:20:52.630 [I/Lifecycle] (main) MainActivity onPause
+2026-12-17 06:20:53.235 [M/Memory] (main) [trim:UI_HIDDEN] jvm=26MB/512MB native=30MB sysAvail=4172MB/11084MB lowMem=false
+2026-12-17 06:20:53.654 [I/Lifecycle] (main) MainActivity onResume
+2026-12-17 06:20:56.323 [M/Memory] (main) [user_requested] jvm=12MB/512MB native=31MB sysAvail=4156MB/11084MB lowMem=false
+2026-12-17 06:20:56.327 [I/Snapshot] (main) started=true running=true pausedP=false pausedI=false ver=1 prompts=6 ready=6 tiles=0 warmed=false busy=[] modal=DebugLogs | initialized=true hasWebView=true forceSafeWasm=false textCallbacks=1 imageWaiters=0 verify=false: imgStatus='Encoder ready'
+2026-12-17 06:21:02.283 [I/Worker] (main) launch slot=0 task=t_752de32b06 prompt=p_0da9831d0b res=768x768 warmed=false
+2026-12-17 06:21:02.295 [M/Memory] (main) [worker_launch_0] jvm=19MB/512MB native=29MB sysAvail=4263MB/11084MB lowMem=false
+2026-12-17 06:21:02.391 [B/JS/ImageStart] (JavaBridge) reqId=img_9537453ed7574d79 iframeId=id012377162285967835 active=1 res=768x768 encReady=true jsHeap=10/2995MB
+2026-12-17 06:21:02.395 [B/ImageStatus] (JavaBridge) Connecting to Perchance…
+2026-12-17 06:21:02.571 [B/JS/ImageIframe] (JavaBridge) load fired reqId=img_9537453ed7574d79 readyForData=false
+2026-12-17 06:21:02.580 [B/JS/ImageEmbed] (JavaBridge) readyForData frameId=id012377162285967835 reqId=img_9537453ed7574d79
+2026-12-17 06:21:02.583 [B/ImageStatus] (JavaBridge) Rendering on Perchance…
+2026-12-17 06:21:02.586 [B/JS/EncoderMsg] (JavaBridge) type=textEncoderRequest encHost=true
+2026-12-17 06:21:02.610 [W/WebConsole] (main) embed:1271 Failed to execute 'postMessage' on 'DOMWindow': The target origin provided ('https://perchance.org') does not match the recipient window's origin ('https://optihaunt.perchance.org').
+2026-12-17 06:21:05.045 [M/Memory] (main) [user_requested] jvm=25MB/512MB native=31MB sysAvail=4199MB/11084MB lowMem=false
+2026-12-17 06:21:05.052 [I/Snapshot] (main) started=true running=true pausedP=false pausedI=false ver=1 prompts=6 ready=5 tiles=1 warmed=false busy=[#0:p_0da9831d0b] modal=DebugLogs | initialized=true hasWebView=true forceSafeWasm=false textCallbacks=1 imageWaiters=1 verify=false: imgStatus='Rendering on Perchance…'
+2026-12-17 06:21:05.573 [D/WebConsole] (main) embed:1409 Trying tokenless verification...
+2026-12-17 06:21:06.042 [E/WebConsole] (main) embed:1516 Permissions policy violation: unload is not allowed in this document.
+2026-12-17 06:21:06.047 [D/WebConsole] (main) embed:1524 Doing turnstile verification...
+2026-12-17 06:21:06.236 [W/WebConsole] (main) :0 Error with Permissions-Policy header: Unrecognized feature: 'hid'.
+2026-12-17 06:21:06.241 [W/WebConsole] (main) :0 Error with Permissions-Policy header: Unrecognized feature: 'serial'.
+2026-12-17 06:21:06.243 [W/WebConsole] (main) :0 Error with Permissions-Policy header: Unrecognized feature: 'usb'.
+2026-12-17 06:21:06.246 [W/WebConsole] (main) :0 Error with Permissions-Policy header: Unrecognized feature: 'xr-spatial-tracking'.
+2026-12-17 06:21:07.097 [D/WebConsole] (main) embed:1603 Waiting for token... 1 <div><div></div><input type="hidden" name="cf-turnstile-response" id="cf-chl-widget-l7w5o_response">
+2026-12-17 06:21:07.831 [W/WebConsole] (main) normal?lang=auto:1 WebGL: INVALID_VALUE: getVertexAttrib: index out of range
+2026-12-17 06:21:08.228 [W/WebConsole] (main) normal?lang=auto:1 OTS parsing error: Size of decompressed WOFF 2.0 is less than compressed size
+2026-12-17 06:21:08.270 [D/WebConsole] (main) normal?lang=auto:1 Error
+2026-12-17 06:21:08.299 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:21:08.307 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:21:08.312 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:21:08.315 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:21:08.317 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:21:08.320 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:21:08.322 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:21:08.325 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:21:08.327 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:21:08.330 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:21:08.333 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:21:08.336 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:21:08.339 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:21:08.342 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent Error
+2026-12-17 06:21:08.345 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object NodeList]
+2026-12-17 06:21:08.348 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object NodeList]
+2026-12-17 06:21:08.350 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object DOMTokenList]
+2026-12-17 06:21:08.352 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object DOMTokenList]
+2026-12-17 06:21:08.355 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object HTMLCollection]
+2026-12-17 06:21:08.358 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object HTMLCollection]
+2026-12-17 06:21:08.361 [D/WebConsole] (main) normal?lang=auto:1 _c5d6e8bddd5b6400a88aa368
+2026-12-17 06:21:08.363 [D/WebConsole] (main) normal?lang=auto:1 _c5d6e8bddd5b6400a88aa368
+2026-12-17 06:21:08.366 [D/WebConsole] (main) normal?lang=auto:1 _ada2f3d54dea7f147ea7ed99
+2026-12-17 06:21:08.368 [D/WebConsole] (main) normal?lang=auto:1 _ada2f3d54dea7f147ea7ed99
+2026-12-17 06:21:08.370 [D/WebConsole] (main) normal?lang=auto:1 [object HTMLAnchorElement]
+2026-12-17 06:21:08.372 [D/WebConsole] (main) normal?lang=auto:1 [object HTMLAnchorElement]
+2026-12-17 06:21:08.376 [D/WebConsole] (main) normal?lang=auto:1  : 1
+2026-12-17 06:21:08.378 [D/WebConsole] (main) normal?lang=auto:1  : 1
+2026-12-17 06:21:08.382 [D/WebConsole] (main) normal?lang=auto:1 %c%o: 1
+2026-12-17 06:21:08.386 [D/WebConsole] (main) normal?lang=auto:1 %c%o: 1
+2026-12-17 06:21:08.388 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:21:08.391 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:21:08.394 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:21:08.397 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:21:08.399 [D/WebConsole] (main) normal?lang=auto:1  _3a8a1cbb15d595521a77520a: _f936ac9d87e25d251f05fc31
+2026-12-17 06:21:08.402 [D/WebConsole] (main) normal?lang=auto:1  _3a8a1cbb15d595521a77520a: _f936ac9d87e25d251f05fc31
+2026-12-17 06:21:08.406 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:21:08.408 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:21:08.410 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent _3a8a1cbb15d595521a77520a: _f936ac9d87e25d251f05fc31
+2026-12-17 06:21:08.414 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent _3a8a1cbb15d595521a77520a: _f936ac9d87e25d251f05fc31
+2026-12-17 06:21:08.417 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:21:08.420 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:21:08.423 [E/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:21:08.426 [E/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:21:08.428 [E/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:21:08.431 [E/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:21:08.434 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:21:08.436 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:21:08.439 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:21:08.441 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:21:08.444 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:21:08.447 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:21:08.449 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:21:08.452 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:21:08.454 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent _3a8a1cbb15d595521a77520a: _f936ac9d87e25d251f05fc31
+2026-12-17 06:21:08.457 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent _3a8a1cbb15d595521a77520a: _f936ac9d87e25d251f05fc31
+2026-12-17 06:21:08.459 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:21:08.461 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:21:08.464 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:21:08.466 [D/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:21:08.468 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:21:08.471 [D/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:21:08.473 [W/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:21:08.476 [W/WebConsole] (main) normal?lang=auto:1 %c%d font-size:0;color:transparent NaN
+2026-12-17 06:21:08.478 [W/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:21:08.480 [W/WebConsole] (main) normal?lang=auto:1 %c%o font-size:0;color:transparent [object Object]
+2026-12-17 06:21:08.483 [D/WebConsole] (main) normal?lang=auto:1 console.groupEnd
+2026-12-17 06:21:08.486 [W/WebConsole] (main) normal?lang=auto:0 No available adapters.
+2026-12-17 06:21:08.489 [E/WebConsole] (main) 3b60715b-d7eb-47e8-b98c-8dad995be658:92 [0;93m2026-12-17 06:21:07.968499 [W:onnxruntime:, session_state.cc:1397 VerifyEachNodeIsAssignedToAnEp] Some nodes were not assigned to the preferred execution providers which may or may not have an negative impact on performance. e.g. ORT explicitly assigns shape related ops to CPU to improve perf.[m
+2026-12-17 06:21:08.491 [E/WebConsole] (main) 3b60715b-d7eb-47e8-b98c-8dad995be658:92 [0;93m2026-12-17 06:21:07.974000 [W:onnxruntime:, session_state.cc:1399 VerifyEachNodeIsAssignedToAnEp] Rerunning with verbose output on a non-minimal build will show node assignments.[m
+2026-12-17 06:21:08.494 [D/WebConsole] (main) embed:1603 Waiting for token... 2 <div><div></div><input type="hidden" name="cf-turnstile-response" id="cf-chl-widget-l7w5o_response">
+2026-12-17 06:21:09.058 [D/WebConsole] (main) embed:1603 Waiting for token... 3 <div><div></div><input type="hidden" name="cf-turnstile-response" id="cf-chl-widget-l7w5o_response">
+2026-12-17 06:21:09.317 [D/WebConsole] (main) embed:1583 ✅ Got turnstile token: 1.gA-Idf57excBgVzXaiROqSqePhxhIVq8nRrlGYNJNjvI6l7jAH7lQEAMYF_3BtwPD5A-a-NSX0Q2PV4R2EINFrKKnGzh5aqfWmJFUfl46Xv8mNJf00y4WHJBJ-PGGqpEfnZsL8ZOAqRdjtbb8yjpVEFFgERX6L5dp01X37bVHlv0gNPABHS3amobmDY-sbiWx2i353mxRP-NklPdaTXb7YmJ1vOwIWNB_Vs1KPt5obkn0u4NY-y9wIS-sQzjoWqGv-dOTOchpl_2b1zOFc_rhZGJ54100ZtZOZxfR6CpHoNNKF68sbTbhstUrEPUMovGd2nID4ZCWqoXJNXq0HqRTJ-M_YHyDr5CQgmRC5Tj8A4K187A1jBFP2-OCHYyGRgmEBFKH3tJKIWxTsTQsEnSiAEmBlSZwVzw0Q0LVFGjv
+2026-12-17 06:21:09.555 [D/WebConsole] (main) embed:1658 Turnstile verification succeeded. success

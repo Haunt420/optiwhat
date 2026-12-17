@@ -1,0 +1,24 @@
+App: com.aistudio.optihaunt.z7qkmn v1.0 (1)
+Device: samsung SM-S926U (e2q, hw=qcom, abis=arm64-v8a)
+Android: 17 (SDK 37)
+MemoryClass: standard=256MB large=512MB
+WebViewPkg: com.google.android.webview 160.0.8195.35
+TargetLogsDir: /storage/emulated/0/git/logs (granted=true)
+InternalLogsDir: /data/user/0/com.aistudio.optihaunt.z7qkmn/files/logs
+
+2026-12-17 06:21:19.623 [I/AppDebugLogger] (main) Initialized session 20261217_062119; sharedDir=/storage/emulated/0/git/logs accessible=true
+2026-12-17 06:21:19.627 [M/Memory] (main) [app_init] jvm=3MB/512MB native=6MB sysAvail=4312MB/11084MB lowMem=false
+2026-12-17 06:21:19.643 [W/ExitForensics] (DefaultDispatcher-worker-1) Previous process terminated abnormally!
+#0 time=2026-12-17 06:21:09 reason=OTHER status=0 pss=0KB rss=318304KB importance=300
+   desc=[ISOLATED NOT NEEDED] isolated not needed
+#1 time=2026-12-17 06:21:09 reason=NATIVE_CRASH(SIGSEGV/SIGABRT) status=11 pss=0KB rss=414052KB importance=100
+   desc=crash
+
+2026-12-17 06:21:19.647 [I/Lifecycle] (main) MainActivity onCreate savedState=false
+2026-12-17 06:21:19.668 [I/Lifecycle] (main) MainActivity onResume
+2026-12-17 06:21:19.816 [B/BridgeHost] (main) attachHostContainer ctx=MainActivity hasWv=false
+2026-12-17 06:21:20.159 [I/VerifyUI] (main) overlay active=false channel=
+2026-12-17 06:21:39.531 [M/Memory] (main) [user_requested] jvm=10MB/512MB native=16MB sysAvail=4371MB/11084MB lowMem=false
+2026-12-17 06:21:39.541 [I/Snapshot] (main) started=false running=false pausedP=false pausedI=false ver=0 prompts=0 ready=0 tiles=0 warmed=false busy=[] modal=DebugLogs | initialized=false hasWebView=false forceSafeWasm=false textCallbacks=0 imageWaiters=0 verify=false: imgStatus=''
+2026-12-17 06:22:05.244 [I/Lifecycle] (main) MainActivity onPause
+2026-12-17 06:22:06.020 [M/Memory] (main) [trim:UI_HIDDEN] jvm=18MB/512MB native=14MB sysAvail=4255MB/11084MB lowMem=false

@@ -51,8 +51,11 @@ object AppDebugLogger {
     const val TARGET_SHARED_LOGS_DIR = "/storage/emulated/0/git/logs"
     private const val PREFS_NAME = "optihaunt_debug_logger"
     private const val KEY_LAST_EXIT_TS = "last_recorded_exit_ts"
+    private const val KEY_NATIVE_CRASH_STREAK = "native_crash_streak"
+    private const val KEY_IMAGE_STAGE_ACTIVE = "image_stage_active"
     private const val MAX_RING_ENTRIES = 800
     private const val MAX_LATEST_BYTES = 1_500_000L
+    private val ANSI_REGEX = Regex("\\u001B\\[[0-9;]*[A-Za-z]")
 
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val initialized = AtomicBoolean(false)
@@ -111,14 +114,81 @@ object AppDebugLogger {
             if (latest.length() > MAX_LATEST_BYTES) {
                 writeHeaderToFile(latest, header)
             } else {
-                appendRawLine(latest, "\n=== NEW SESSION $sessionStamp ===\n$header", fsync = false)
+                appendRawLine(latest, "\n=== NEW SESSION $sessionStamp ===\n$header\n\n", fsync = false)
             }
         }
 
+        val detectedNativeCrash = evaluatePreviousNativeCrashSync(ctx)
         refreshStorageAccessAndSync()
-        i("AppDebugLogger", "Initialized session $sessionStamp; sharedDir=$TARGET_SHARED_LOGS_DIR accessible=${_hasSharedAccessFlow.value}")
+        i(
+            "AppDebugLogger",
+            "Initialized session $sessionStamp; sharedDir=$TARGET_SHARED_LOGS_DIR accessible=${_hasSharedAccessFlow.value} " +
+                "prevNativeCrash=$detectedNativeCrash ultraSafe=${shouldUseUltraSafeFallback()}"
+        )
         memSnapshot("app_init", ctx)
         inspectHistoricalProcessExitsAsync(ctx)
+    }
+
+    fun markImagePipelineActive() {
+        val ctx = appContext ?: return
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_IMAGE_STAGE_ACTIVE, true)
+            .commit()
+    }
+
+    fun markImagePipelineHealthy() {
+        val ctx = appContext ?: return
+        ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_IMAGE_STAGE_ACTIVE, false)
+            .putInt(KEY_NATIVE_CRASH_STREAK, 0)
+            .apply()
+    }
+
+    fun shouldUseUltraSafeFallback(): Boolean {
+        val ctx = appContext ?: return false
+        return ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_NATIVE_CRASH_STREAK, 0) >= 2
+    }
+
+    fun nativeCrashStreak(): Int {
+        val ctx = appContext ?: return 0
+        return ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_NATIVE_CRASH_STREAK, 0)
+    }
+
+    private fun evaluatePreviousNativeCrashSync(ctx: Context): Boolean {
+        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val wasInImageStage = prefs.getBoolean(KEY_IMAGE_STAGE_ACTIVE, false)
+        var detectedNative = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val am = ctx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                val exits = am?.getHistoricalProcessExitReasons(ctx.packageName, 0, 5).orEmpty()
+                val lastTs = prefs.getLong(KEY_LAST_EXIT_TS, 0L)
+                val latestAppExit = exits.firstOrNull {
+                    it.reason != ApplicationExitInfo.REASON_EXIT_SELF &&
+                        it.reason != ApplicationExitInfo.REASON_USER_REQUESTED &&
+                        !(it.reason == ApplicationExitInfo.REASON_OTHER && it.description?.contains("isolated", ignoreCase = true) == true)
+                }
+                if (latestAppExit != null &&
+                    latestAppExit.timestamp > lastTs &&
+                    latestAppExit.reason == ApplicationExitInfo.REASON_CRASH_NATIVE
+                ) {
+                    detectedNative = true
+                }
+            }
+        } else if (wasInImageStage) {
+            detectedNative = true
+        }
+        val editor = prefs.edit().putBoolean(KEY_IMAGE_STAGE_ACTIVE, false)
+        if (detectedNative) {
+            val nextStreak = (prefs.getInt(KEY_NATIVE_CRASH_STREAK, 0) + 1).coerceAtMost(10)
+            editor.putInt(KEY_NATIVE_CRASH_STREAK, nextStreak)
+        }
+        editor.apply()
+        return detectedNative
     }
 
     fun hasDirectSharedLogAccess(context: Context? = appContext): Boolean {
@@ -188,8 +258,12 @@ object AppDebugLogger {
     fun log(level: String, tag: String, message: String, throwable: Throwable? = null, fsync: Boolean = false) {
         val nowMs = System.currentTimeMillis()
         val thread = Thread.currentThread().name
+        val sanitized = message
+            .replace("\u0000", "")
+            .replace(ANSI_REGEX, "")
+            .take(2_500)
         val cleanMsg = buildString {
-            append(message.take(2_500))
+            append(sanitized)
             if (throwable != null) {
                 append('\n')
                 append(stackTraceString(throwable).take(6_000))
