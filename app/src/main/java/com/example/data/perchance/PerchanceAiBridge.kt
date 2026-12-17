@@ -24,6 +24,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import com.example.util.AppDebugLogger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.awaitClose
@@ -128,6 +129,13 @@ class PerchanceAiBridge(private val appContext: Context) {
         return crashAt > 0L && (System.currentTimeMillis() - crashAt) < 4_000L
     }
 
+    fun diagnosticsSummary(): String {
+        return "initialized=$initialized hasWebView=${webView != null} forceSafeWasm=$forceSafeWasm " +
+            "textCallbacks=${textCallbacks.size} imageWaiters=${imageWaiters.size} " +
+            "verify=${_verificationState.value.active}:${_verificationState.value.channel} " +
+            "imgStatus='${_imageStatus.value}'"
+    }
+
     /**
      * Attaches the single permanent host container in MainActivity without ever reparenting
      * WebView across Dialog Windows. WebView itself initializes lazily on first AI call.
@@ -135,6 +143,7 @@ class PerchanceAiBridge(private val appContext: Context) {
     fun attachHostContainer(container: ViewGroup) {
         hostContainer = container
         mutableContext.baseContext = container.context
+        AppDebugLogger.bridge("BridgeHost", "attachHostContainer ctx=${container.context.javaClass.simpleName} hasWv=${webView != null}")
         val wv = webView ?: return
         mainHandler.post {
             if (wv.parent !== container) {
@@ -149,6 +158,7 @@ class PerchanceAiBridge(private val appContext: Context) {
         if (hostContainer === container) {
             hostContainer = null
             mutableContext.baseContext = appContext.applicationContext
+            AppDebugLogger.bridge("BridgeHost", "detachHostContainer hasWv=${webView != null}")
             mainHandler.post {
                 val wv = webView ?: return@post
                 (wv.parent as? ViewGroup)?.removeView(wv)
@@ -157,6 +167,7 @@ class PerchanceAiBridge(private val appContext: Context) {
     }
 
     fun dismissVerificationManually() {
+        AppDebugLogger.bridge("Verify", "dismissVerificationManually")
         _verificationState.value = VerificationChallengeState(active = false)
         mainHandler.post {
             webView?.evaluateJavascript("window.optihauntSetManualInspect && window.optihauntSetManualInspect(false);", null)
@@ -164,6 +175,7 @@ class PerchanceAiBridge(private val appContext: Context) {
     }
 
     fun openManualVerification(reason: String = "Inspect or complete Perchance verification below, then tap Done.") {
+        AppDebugLogger.bridge("Verify", "openManualVerification reason=$reason")
         _verificationState.value = VerificationChallengeState(
             active = true,
             channel = "manual",
@@ -178,6 +190,7 @@ class PerchanceAiBridge(private val appContext: Context) {
     }
 
     fun reloadVerificationFrames() {
+        AppDebugLogger.bridge("Verify", "reloadVerificationFrames")
         mainHandler.post {
             initWebViewInternal()
             val wv = webView
@@ -202,6 +215,12 @@ class PerchanceAiBridge(private val appContext: Context) {
             readyDeferred = CompletableDeferred()
         }
 
+        AppDebugLogger.memSnapshot("before_webview_init")
+        AppDebugLogger.bridge(
+            "WebView",
+            "initWebViewInternal emulator=${isProbablyEmulator()} forceSafeWasm=$forceSafeWasm hostAttached=${hostContainer != null}"
+        )
+
         val wv = WebView(mutableContext).apply {
             if (isProbablyEmulator()) {
                 // Avoid hardware SurfaceControl / rendernode allocation issues on headless emulators
@@ -222,6 +241,13 @@ class PerchanceAiBridge(private val appContext: Context) {
         wv.webChromeClient = object : WebChromeClient() {
             override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
                 consoleMessage?.let {
+                    val lvl = when (it.messageLevel()) {
+                        ConsoleMessage.MessageLevel.ERROR -> "E"
+                        ConsoleMessage.MessageLevel.WARNING -> "W"
+                        else -> "D"
+                    }
+                    val src = it.sourceId()?.substringAfterLast('/')?.take(40) ?: "js"
+                    AppDebugLogger.log(lvl, "WebConsole", "$src:${it.lineNumber()} ${it.message().take(450)}")
                     if (it.messageLevel() == ConsoleMessage.MessageLevel.ERROR) {
                         Log.w(TAG, "JS[${it.lineNumber()}]: ${it.message()}")
                     }
@@ -271,10 +297,12 @@ class PerchanceAiBridge(private val appContext: Context) {
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
+                AppDebugLogger.bridge("WebView", "onPageStarted url=${url?.take(120)}")
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                AppDebugLogger.bridge("WebView", "onPageFinished url=${url?.take(120)}")
                 if (url?.startsWith(BRIDGE_URL) == true && !readyDeferred.isCompleted) {
                     readyDeferred.complete(Unit)
                 }
@@ -287,8 +315,22 @@ class PerchanceAiBridge(private val appContext: Context) {
             ) {
                 super.onReceivedError(view, request, error)
                 val reqUrl = request?.url?.toString().orEmpty()
+                if (reqUrl.contains("perchance.org") || request?.isForMainFrame == true) {
+                    val msg = "WebView error (${error?.errorCode}) main=${request?.isForMainFrame} url=${reqUrl.take(140)}: ${error?.description}"
+                    Log.w(TAG, msg)
+                    AppDebugLogger.w("WebView", msg)
+                }
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                errorResponse: WebResourceResponse?
+            ) {
+                super.onReceivedHttpError(view, request, errorResponse)
+                val reqUrl = request?.url?.toString().orEmpty()
                 if (reqUrl.contains("perchance.org")) {
-                    Log.w(TAG, "WebView error for $reqUrl: ${error?.description}")
+                    AppDebugLogger.w("WebViewHTTP", "HTTP ${errorResponse?.statusCode} for ${reqUrl.take(140)}")
                 }
             }
 
@@ -296,7 +338,16 @@ class PerchanceAiBridge(private val appContext: Context) {
                 view: WebView?,
                 detail: RenderProcessGoneDetail?
             ): Boolean {
-                Log.e(TAG, "WebView renderer gone (didCrash=${detail?.didCrash()})")
+                val crashed = detail?.didCrash()
+                val prio = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) detail?.rendererPriorityAtExit() else null
+                Log.e(TAG, "WebView renderer gone (didCrash=$crashed prio=$prio)")
+                AppDebugLogger.memSnapshot("render_process_gone")
+                AppDebugLogger.log(
+                    "E",
+                    "WebViewRenderer",
+                    "onRenderProcessGone didCrash=$crashed prioAtExit=$prio textWaiters=${textCallbacks.size} imgWaiters=${imageWaiters.size}",
+                    fsync = true
+                )
                 handleRendererCrash(view)
                 return true
             }
@@ -545,6 +596,17 @@ class PerchanceAiBridge(private val appContext: Context) {
         }
 
         @JavascriptInterface
+        fun onDebugLog(level: String, tag: String, message: String) {
+            val lvl = when (level.uppercase()) {
+                "E", "F" -> "E"
+                "W" -> "W"
+                "M" -> "M"
+                else -> "B"
+            }
+            AppDebugLogger.log(lvl, "JS/$tag", message)
+        }
+
+        @JavascriptInterface
         fun onImageResult(jsonStr: String) {
             var reqId = ""
             runCatching {
@@ -552,24 +614,30 @@ class PerchanceAiBridge(private val appContext: Context) {
                 reqId = obj.getString("requestId")
                 val waiter = imageWaiters.remove(reqId) ?: return
                 if (!obj.optBoolean("ok", false)) {
-                    waiter(Result.failure(IllegalStateException(obj.optString("error", "Image generation failed"))))
+                    val errStr = obj.optString("error", "Image generation failed")
+                    AppDebugLogger.w("BridgeImage", "onImageResult FAIL reqId=$reqId error=$errStr")
+                    waiter(Result.failure(IllegalStateException(errStr)))
                     return
                 }
                 val dataUrl = obj.optString("dataUrl", "")
                 val base64Part = dataUrl.substringAfter("base64,", "")
                 if (base64Part.isBlank()) {
+                    AppDebugLogger.w("BridgeImage", "onImageResult FAIL reqId=$reqId empty payload")
                     waiter(Result.failure(IllegalStateException("Empty image payload returned")))
                     return
                 }
                 val bytes = Base64.decode(base64Part, Base64.DEFAULT)
                 if (bytes.isEmpty()) {
+                    AppDebugLogger.w("BridgeImage", "onImageResult FAIL reqId=$reqId decoded 0 bytes")
                     waiter(Result.failure(IllegalStateException("Decoded image payload was empty")))
                     return
                 }
                 val actualSeed = obj.optLong("seed", -1L)
                 val prompt = obj.optString("prompt", "")
+                AppDebugLogger.bridge("BridgeImage", "onImageResult OK reqId=$reqId bytes=${bytes.size} seed=$actualSeed")
                 waiter(Result.success(PerchanceImageResult(bytes, actualSeed, prompt)))
             }.onFailure { err ->
+                AppDebugLogger.e("BridgeImage", "onImageResult decode exception reqId=$reqId", err)
                 if (reqId.isNotEmpty()) {
                     imageWaiters.remove(reqId)?.invoke(Result.failure(err))
                 }
@@ -579,6 +647,7 @@ class PerchanceAiBridge(private val appContext: Context) {
         @JavascriptInterface
         fun onVerificationState(channel: String, active: Boolean, reason: String) {
             val current = _verificationState.value
+            AppDebugLogger.bridge("Verify", "onVerificationState channel=$channel active=$active currentActive=${current.active}:${current.channel} reason=${reason.take(100)}")
             if (!active && current.active && current.channel == "manual") {
                 return
             }
@@ -594,6 +663,9 @@ class PerchanceAiBridge(private val appContext: Context) {
 
         @JavascriptInterface
         fun onImageStatus(status: String) {
+            if (status.isNotBlank() && status != _imageStatus.value) {
+                AppDebugLogger.bridge("ImageStatus", status)
+            }
             _imageStatus.value = status
         }
     }
@@ -623,6 +695,26 @@ class PerchanceAiBridge(private val appContext: Context) {
   const TEXT_ORIGIN = "$TEXT_SERVER_ORIGIN";
   const IMAGE_ORIGIN = "$IMAGE_SERVER_ORIGIN";
   const FORCE_SAFE_WASM = $forceSafeWasm;
+
+  function jsLog(lvl, tag, msg) {
+    try { AndroidBridge.onDebugLog(lvl, tag, String(msg || "")); } catch (ex) {}
+  }
+  function jsMemNote() {
+    try {
+      const m = performance && performance.memory;
+      if (!m) return "";
+      const mb = v => Math.round(v / 1048576);
+      return "jsHeap=" + mb(m.usedJSHeapSize) + "/" + mb(m.jsHeapSizeLimit) + "MB";
+    } catch (ex) { return ""; }
+  }
+  window.addEventListener("error", function(ev) {
+    jsLog("E", "WinError", (ev.message || "error") + " @" + (ev.filename || "?") + ":" + (ev.lineno || 0));
+  });
+  window.addEventListener("unhandledrejection", function(ev) {
+    const r = ev && ev.reason ? (ev.reason.stack || ev.reason.message || String(ev.reason)) : "unknown";
+    jsLog("E", "UnhandledRejection", r.slice(0, 400));
+  });
+  jsLog("B", "Boot", "Bridge JS started safeWasm=" + FORCE_SAFE_WASM + " hasGpu=" + (!!navigator.gpu) + " " + jsMemNote());
 
   // Prevent buggy/headless WebView GPU/WebGL2 drivers from natively crashing Chromium when host.js probes encoder backends
   if (FORCE_SAFE_WASM) {
@@ -808,7 +900,9 @@ class PerchanceAiBridge(private val appContext: Context) {
   function loadTextEncoder() {
     if (encHost || encLoading) return;
     encLoading = true;
+    const encStartMs = Date.now();
     reportImageStatus("Loading encoder…");
+    jsLog("B", "Encoder", "loadTextEncoder start try=" + encTries + " " + jsMemNote());
     let timer = 0;
     const url = IMAGE_ORIGIN + "/text-encoder/host.js?cloudflareCacheEverything=true" + (encTries ? "&try=" + encTries : "");
     Promise.race([
@@ -819,10 +913,12 @@ class PerchanceAiBridge(private val appContext: Context) {
       encLoading = false;
       encHost = m.createHost({ serverOrigin: IMAGE_ORIGIN });
       reportImageStatus("Encoder ready");
+      jsLog("B", "Encoder", "encHost ready in " + (Date.now() - encStartMs) + "ms " + jsMemNote());
       updateInspectBanner();
       for (const ev of encWaiting.splice(0)) encHost.receive(ev, true);
     }).catch((err) => {
       clearTimeout(timer);
+      jsLog("W", "Encoder", "loadTextEncoder err try=" + encTries + " msg=" + (err && err.message ? err.message : "network"));
       if (++encTries < 3) {
         encLoading = false;
         reportImageStatus("Retrying encoder (" + encTries + ")…");
@@ -915,11 +1011,14 @@ class PerchanceAiBridge(private val appContext: Context) {
     };
     activeImages.set(cfg.requestId, entry);
     iframeIdToReqId.set(iframeId, cfg.requestId);
+    jsLog("B", "ImageStart", "reqId=" + cfg.requestId + " iframeId=" + iframeId + " active=" + activeImages.size + " res=" + cfg.resolution + " encReady=" + (!!encHost) + " " + jsMemNote());
     reportImageStatus("Connecting to Perchance…");
     updateInspectBanner();
     ifr.addEventListener("load", () => {
+      jsLog("B", "ImageIframe", "load fired reqId=" + cfg.requestId + " readyForData=" + entry.gotReadyForData);
       setTimeout(() => {
         if (activeImages.has(cfg.requestId) && !entry.gotReadyForData) {
+          jsLog("W", "ImageIframe", "still waiting readyForData after 6s reqId=" + cfg.requestId);
           reportImageStatus("Waiting for embed (tap Verify if stuck)");
           updateInspectBanner();
         }
@@ -1028,6 +1127,9 @@ class PerchanceAiBridge(private val appContext: Context) {
     } else if (e.origin === IMAGE_ORIGIN) {
       // CRITICAL: forward ALL textEncoder* messages (Request, Got, Gone, Wrong) to encHost!
       if (typeof d.type === "string" && d.type.startsWith("textEncoder")) {
+        if (d.type === "textEncoderRequest" || d.type === "textEncoderWrong") {
+          jsLog("B", "EncoderMsg", "type=" + d.type + " encHost=" + (!!encHost));
+        }
         if (encHost) {
           encHost.receive(e);
         } else if (d.type === "textEncoderRequest" && typeof d.key === "string" && encWaiting.length < 256) {
@@ -1053,6 +1155,7 @@ class PerchanceAiBridge(private val appContext: Context) {
       if ((d.type === "readyForData" || d.readyForData) && e.source) {
         if (entry) entry.gotReadyForData = true;
         const frameId = (entry && entry.iframeId) || d.id || "";
+        jsLog("B", "ImageEmbed", "readyForData frameId=" + frameId + " reqId=" + (entry ? entry.requestId : "?"));
         reportImageStatus("Rendering on Perchance…");
         updateInspectBanner();
         try { e.source.postMessage({ type: "originNotify", frameId: frameId }, IMAGE_ORIGIN); } catch (ex) {}
@@ -1065,6 +1168,7 @@ class PerchanceAiBridge(private val appContext: Context) {
         d.type === "verifyRequired" ||
         d.verifyUser === true
       ) {
+        jsLog("W", "ImageVerify", "challenge event=" + (d.type || "verifyUser") + " frameId=" + (entry ? entry.iframeId : "probe"));
         if (entry && entry.iframe) {
           verifyingImgFrames.add(entry.iframeId);
           setActiveChallenge(entry.iframe, true);
@@ -1073,6 +1177,7 @@ class PerchanceAiBridge(private val appContext: Context) {
         }
         AndroidBridge.onVerificationState("image", true, "Perchance needs quick human verification for image generation.");
       } else if (d.type === "verified") {
+        jsLog("B", "ImageVerify", "verified frameId=" + (entry ? entry.iframeId : "probe"));
         if (entry && entry.iframe) {
           verifyingImgFrames.delete(entry.iframeId);
           setActiveChallenge(entry.iframe, false);

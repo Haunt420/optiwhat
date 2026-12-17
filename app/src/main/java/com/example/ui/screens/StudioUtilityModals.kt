@@ -360,7 +360,8 @@ fun SettingsSheet(
     onSetNegativePrompt: (String) -> Unit,
     onSetGuidanceScale: (Int) -> Unit,
     onSetAlwaysPeek: (Boolean) -> Unit,
-    onSaveRetention: (Int, Int, Boolean, Int, Int, Int, Int) -> Unit
+    onSaveRetention: (Int, Int, Boolean, Int, Int, Int, Int) -> Unit,
+    onOpenDebugLogs: () -> Unit = {}
 ) {
     BackHandler { onClose() }
     var negDraft by remember(state.negativePrompt) { mutableStateOf(state.negativePrompt) }
@@ -444,6 +445,18 @@ fun SettingsSheet(
                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldPrimary, contentColor = ObsidianBg),
                         modifier = Modifier.fillMaxWidth().padding(top = 8.dp).testTag("settings_apply_btn")
                     ) { Text("Apply & Prune Cache", fontWeight = FontWeight.Bold) }
+
+                    Spacer(Modifier.height(8.dp))
+                    HorizontalDivider(color = BorderSubtle)
+                    Spacer(Modifier.height(8.dp))
+                    Text("DIAGNOSTICS & CRASH LOGS", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AmberGold)
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedButton(
+                        onClick = onOpenDebugLogs,
+                        modifier = Modifier.fillMaxWidth().testTag("settings_open_logs_btn")
+                    ) {
+                        Text("View Debug Logs (/storage/emulated/0/git/logs/)", color = AmberGold, fontSize = 12.sp)
+                    }
                 }
             }
         }

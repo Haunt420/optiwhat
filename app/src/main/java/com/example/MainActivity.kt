@@ -58,6 +58,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -73,6 +74,7 @@ import com.example.ui.components.FeedGridSection
 import com.example.ui.components.QueueSidebarPanel
 import com.example.ui.components.TopStudioBar
 import com.example.ui.screens.ClearQueueConfirmDialog
+import com.example.ui.screens.DebugLogsSheet
 import com.example.ui.screens.HelpGuideSheet
 import com.example.ui.screens.ImageCacheSheet
 import com.example.ui.screens.InfluencesSheet
@@ -126,6 +128,7 @@ import com.example.ui.viewmodel.spinOffSession
 import com.example.ui.viewmodel.toggleCacheItemPin
 import com.example.ui.viewmodel.togglePickedSelection
 import com.example.ui.viewmodel.updateSavedItem
+import com.example.util.AppDebugLogger
 
 class MainActivity : ComponentActivity() {
 
@@ -133,6 +136,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppDebugLogger.i("Lifecycle", "MainActivity onCreate savedState=${savedInstanceState != null}")
         enableEdgeToEdge()
         setContent {
             OptiHauntTheme {
@@ -140,10 +144,27 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onResume() {
+        super.onResume()
+        AppDebugLogger.i("Lifecycle", "MainActivity onResume")
+        AppDebugLogger.refreshStorageAccessAndSync()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        AppDebugLogger.i("Lifecycle", "MainActivity onPause")
+    }
+
+    override fun onDestroy() {
+        AppDebugLogger.i("Lifecycle", "MainActivity onDestroy finishing=$isFinishing configChange=$isChangingConfigurations")
+        super.onDestroy()
+    }
 }
 
 @Composable
 private fun OptiHauntStudioScreen(viewModel: OptiHauntViewModel) {
+    val context = LocalContext.current
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val cacheItems by viewModel.cacheItems.collectAsStateWithLifecycle()
     val deepItems by viewModel.deepArchiveItems.collectAsStateWithLifecycle()
@@ -152,6 +173,14 @@ private fun OptiHauntStudioScreen(viewModel: OptiHauntViewModel) {
     val namedSessions by viewModel.namedSessions.collectAsStateWithLifecycle()
     val verificationState by viewModel.verificationState.collectAsStateWithLifecycle()
     val imageBridgeStatus by viewModel.imageBridgeStatus.collectAsStateWithLifecycle()
+    val debugLogs by viewModel.debugLogs.collectAsStateWithLifecycle()
+    val hasSharedLogsAccess by viewModel.hasSharedLogsAccess.collectAsStateWithLifecycle()
+    val sharedLogsStatus by viewModel.sharedLogsStatus.collectAsStateWithLifecycle()
+    val lastExitForensics by viewModel.lastExitForensics.collectAsStateWithLifecycle()
+
+    LaunchedEffect(verificationState.active, verificationState.channel) {
+        AppDebugLogger.i("VerifyUI", "overlay active=${verificationState.active} channel=${verificationState.channel}")
+    }
 
     var savedBtnCenter by remember { mutableStateOf(Offset.Zero) }
     var pendingSavedExport by remember { mutableStateOf<List<SavedItemEntity>>(emptyList()) }
@@ -202,6 +231,38 @@ private fun OptiHauntStudioScreen(viewModel: OptiHauntViewModel) {
         val path = pendingDownloadPath
         if (uri != null && path != null) {
             viewModel.downloadTileImage(uri, path)
+        }
+    }
+
+    val exportLogLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri -> uri?.let { viewModel.exportDebugReportToUri(it) } }
+
+    val requestLegacyStorageLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) {
+        viewModel.syncDebugLogsToSharedDir(showToastOnResult = true)
+    }
+
+    val grantLogsFolderAccess = {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            val openedAppSpecific = runCatching {
+                val intent = android.content.Intent(
+                    android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                    android.net.Uri.parse("package:${context.packageName}")
+                )
+                context.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (!openedAppSpecific) {
+                runCatching {
+                    context.startActivity(
+                        android.content.Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                    )
+                }
+            }
+        } else {
+            requestLegacyStorageLauncher.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
     }
 
@@ -473,10 +534,35 @@ private fun OptiHauntStudioScreen(viewModel: OptiHauntViewModel) {
                 onSetNegativePrompt = viewModel::setNegativePrompt,
                 onSetGuidanceScale = viewModel::setGuidanceScale,
                 onSetAlwaysPeek = viewModel::setShowPromptPeekAlways,
-                onSaveRetention = viewModel::updateRetentionSettings
+                onSaveRetention = viewModel::updateRetentionSettings,
+                onOpenDebugLogs = { viewModel.openModal(StudioModal.DebugLogs) }
             )
 
             StudioModal.HelpModal -> HelpGuideSheet(onClose = viewModel::closeModal)
+
+            StudioModal.DebugLogs -> DebugLogsSheet(
+                logs = debugLogs,
+                hasSharedAccess = hasSharedLogsAccess,
+                sharedSyncStatus = sharedLogsStatus,
+                lastExitForensics = lastExitForensics,
+                imageBridgeStatus = imageBridgeStatus,
+                onClose = viewModel::closeModal,
+                onGrantFolderAccess = grantLogsFolderAccess,
+                onSyncNow = { viewModel.syncDebugLogsToSharedDir(showToastOnResult = true) },
+                onCopyAll = {
+                    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("OptiHaunt Debug Report", viewModel.buildShareableDebugReport()))
+                    viewModel.showToast("Copied debug report to clipboard")
+                },
+                onExportFile = {
+                    exportLogLauncher.launch("optihaunt_debug_${System.currentTimeMillis()}.log")
+                },
+                onRecordSnapshot = {
+                    viewModel.recordMemoryAndBridgeSnapshot("user_requested")
+                    viewModel.showToast("Recorded live state snapshot")
+                },
+                onClearLogs = viewModel::clearDebugLogs
+            )
 
             StudioModal.ClearQueueConfirm -> ClearQueueConfirmDialog(
                 state = state,

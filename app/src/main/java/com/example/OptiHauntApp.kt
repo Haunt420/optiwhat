@@ -6,8 +6,14 @@ import com.example.data.local.OptiHauntDatabase
 import com.example.data.local.StudioPrefsStore
 import com.example.data.local.StudioRepository
 import com.example.data.perchance.PerchanceAiBridge
+import com.example.util.AppDebugLogger
 
 class OptiHauntApp : Application() {
+
+    override fun onCreate() {
+        super.onCreate()
+        AppDebugLogger.init(this)
+    }
 
     val database: OptiHauntDatabase by lazy { OptiHauntDatabase.getInstance(this) }
     val mediaStorage: LocalMediaStorage by lazy { LocalMediaStorage(this) }

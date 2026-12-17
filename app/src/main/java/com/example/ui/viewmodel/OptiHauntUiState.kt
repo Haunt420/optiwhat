@@ -40,6 +40,7 @@ sealed interface StudioModal {
     data object SpinOffModal : StudioModal
     data object SettingsModal : StudioModal
     data object HelpModal : StudioModal
+    data object DebugLogs : StudioModal
     data class Lightbox(val tiles: List<FeedTile>, val index: Int) : StudioModal
     data class SaveToFolderPicker(val tile: FeedTile) : StudioModal
     data object ClearQueueConfirm : StudioModal

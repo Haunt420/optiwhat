@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.perchance.PerchanceAiBridge
 import com.example.domain.model.OptiHauntParams
+import com.example.util.AppDebugLogger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,7 +39,19 @@ class ExampleRobolectricTest {
     assertTrue(html.contains("optihauntReloadVerification"))
     assertTrue(html.contains("ensureManualProbeIfEmpty"))
     assertTrue(html.contains("FORCE_SAFE_WASM"))
+    assertTrue(html.contains("AndroidBridge.onDebugLog"))
     assertEquals(3, OptiHauntParams().parallel)
+  }
+
+  @Test
+  fun `debug logger records events and targets expected git logs folder`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    AppDebugLogger.init(context)
+    AppDebugLogger.i("TestTag", "diagnostic probe line")
+    val report = AppDebugLogger.buildShareableReport("unit_test_state")
+    assertEquals("/storage/emulated/0/git/logs", AppDebugLogger.TARGET_SHARED_LOGS_DIR)
+    assertTrue(report.contains("diagnostic probe line"))
+    assertTrue(report.contains("unit_test_state"))
   }
 
   @Test

@@ -442,6 +442,13 @@ fun TopStudioBar(
                                 onOpenVerification()
                             }
                         )
+                        DropdownMenuItem(
+                            text = { Text("🪵 Debug Logs (/git/logs/)", color = AmberGold) },
+                            onClick = {
+                                showToolsMenu = false
+                                onOpenModal(StudioModal.DebugLogs)
+                            }
+                        )
                     }
                 }
 

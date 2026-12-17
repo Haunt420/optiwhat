@@ -28,6 +28,8 @@ import com.example.domain.model.KeepOnVersionChangeMode
 import com.example.domain.model.PromptOrigin
 import com.example.domain.model.StaleBridgeMode
 import com.example.domain.model.WorkerSlotStatus
+import com.example.util.AppDebugLogger
+import com.example.util.DebugLogEntry
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -67,6 +69,10 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
 
     val verificationState: StateFlow<VerificationChallengeState> = bridge.verificationState
     val imageBridgeStatus: StateFlow<String> = bridge.imageStatus
+    val debugLogs: StateFlow<List<DebugLogEntry>> = AppDebugLogger.logsFlow
+    val hasSharedLogsAccess: StateFlow<Boolean> = AppDebugLogger.hasSharedAccessFlow
+    val sharedLogsStatus: StateFlow<String> = AppDebugLogger.sharedSyncStatusFlow
+    val lastExitForensics: StateFlow<String?> = AppDebugLogger.lastExitReportFlow
 
     private val promptTimingSamples = mutableListOf<Pair<Long, Long>>()
     private val imageTimingSamples = mutableListOf<Pair<Long, Long>>()
@@ -84,6 +90,14 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
     private var hasWarmedImagePipeline: Boolean = false
 
     init {
+        AppDebugLogger.liveDiagnosticsProvider = {
+            val st = _uiState.value
+            val busySlots = st.workerSlots.filter { it.busy }.joinToString { "#${it.slotIndex}:${it.promptId}" }
+            "started=${st.started} running=${st.running} pausedP=${st.pausedPrompts} pausedI=${st.pausedImages} " +
+                "ver=${st.instVersion} prompts=${st.prompts.size} ready=${st.untestedCurrentCount} " +
+                "tiles=${st.feedTiles.size} warmed=$hasWarmedImagePipeline busy=[$busySlots] " +
+                "modal=${st.activeModal.javaClass.simpleName} | ${bridge.diagnosticsSummary()}"
+        }
         viewModelScope.launch {
             repo.ensureDefaultSavedFolder()
             val autosave = repo.autosaveFlow.first()
@@ -112,6 +126,40 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
     fun dismissVerification() = bridge.dismissVerificationManually()
     fun openVerificationInspect() = bridge.openManualVerification()
     fun reloadVerificationBridge() = bridge.reloadVerificationFrames()
+
+    fun syncDebugLogsToSharedDir(showToastOnResult: Boolean = false): Boolean {
+        val ok = AppDebugLogger.refreshStorageAccessAndSync()
+        if (showToastOnResult) {
+            showToast(
+                if (ok) "Synced logs to ${AppDebugLogger.TARGET_SHARED_LOGS_DIR}/"
+                else "Grant All Files Access to save into ${AppDebugLogger.TARGET_SHARED_LOGS_DIR}/",
+                isError = !ok
+            )
+        }
+        return ok
+    }
+
+    fun clearDebugLogs() {
+        AppDebugLogger.clearLogs()
+        showToast("Debug log buffer cleared")
+    }
+
+    fun recordMemoryAndBridgeSnapshot(reason: String = "manual_snapshot") {
+        AppDebugLogger.memSnapshot(reason)
+        AppDebugLogger.i("Snapshot", AppDebugLogger.liveDiagnosticsProvider?.invoke().orEmpty())
+        syncDebugLogsToSharedDir(showToastOnResult = false)
+    }
+
+    fun buildShareableDebugReport(): String = AppDebugLogger.buildShareableReport()
+
+    fun exportDebugReportToUri(uri: Uri) {
+        viewModelScope.launch {
+            val bytes = AppDebugLogger.buildShareableReport().toByteArray(Charsets.UTF_8)
+            repo.mediaStorage.exportBytesToUri(uri, bytes)
+                .onSuccess { showToast("Saved debug log report") }
+                .onFailure { showToast("Export failed: ${it.message}", isError = true) }
+        }
+    }
 
     private fun startTickAndSchedulerLoop() {
         viewModelScope.launch {
@@ -244,6 +292,7 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
                 activeRolledBatchRule = request.rolledBatchRule
             )
         }
+        AppDebugLogger.i("Brainstorm", "start batch v$snapshotVersion steer=${consumedSteer ?: "none"} instLen=${instText.length}")
 
         brainstormJob = viewModelScope.launch {
             val startedAt = System.currentTimeMillis()
@@ -255,6 +304,7 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
                 result.onSuccess { raw ->
                     val parsed = CurlyEvaluator.parseAiPromptLines(raw)
                     if (parsed.isEmpty() || _uiState.value.instVersion != snapshotVersion) {
+                        AppDebugLogger.w("Brainstorm", "empty or stale batch parsed=${parsed.size} elapsed=${elapsed}ms")
                         if (parsed.isEmpty() && _uiState.value.instVersion == snapshotVersion) {
                             lastBrainstormFailAtMs = System.currentTimeMillis()
                             showToast("AI returned no prompt lines; retrying shortly", isError = true)
@@ -263,6 +313,7 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
                     } else {
                         promptTimingSamples += System.currentTimeMillis() to elapsed
                         val batchId = StudioStateMapper.nextId("b")
+                        AppDebugLogger.i("Brainstorm", "batch OK count=${parsed.size} elapsed=${elapsed}ms batchId=$batchId")
                         _uiState.update { st ->
                             val withPrompts = StudioStateMapper.appendNewPrompts(
                                 state = st,
@@ -285,6 +336,7 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
                         scheduleAutosave()
                     }
                 }.onFailure { err ->
+                    AppDebugLogger.e("Brainstorm", "batch failed after ${elapsed}ms: ${err.message}", err)
                     lastBrainstormFailAtMs = System.currentTimeMillis()
                     shouldRestoreSteer = true
                     showToast("Prompt write failed: ${err.message ?: "error"}", isError = true)
@@ -293,6 +345,7 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
                 shouldRestoreSteer = true
                 throw ce
             } catch (t: Throwable) {
+                AppDebugLogger.e("Brainstorm", "batch throwable: ${t.message}", t)
                 lastBrainstormFailAtMs = System.currentTimeMillis()
                 shouldRestoreSteer = true
                 showToast("Prompt write failed: ${t.message ?: "error"}", isError = true)
@@ -364,6 +417,12 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
             )
         }
 
+        AppDebugLogger.i(
+            "Worker",
+            "launch slot=$slotIndex task=$taskId prompt=$promptId res=${resolution.dimensions} warmed=$hasWarmedImagePipeline"
+        )
+        AppDebugLogger.memSnapshot("worker_launch_$slotIndex")
+
         viewModelScope.launch {
             try {
                 val genResult = bridge.generateImage(
@@ -390,6 +449,11 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
                         imageBytes = imgRes.imageBytes,
                         params = _uiState.value.params
                     )
+                    AppDebugLogger.i(
+                        "Worker",
+                        "image OK slot=$slotIndex task=$taskId bytes=${imgRes.imageBytes.size} elapsed=${completedAt - workerStartedAt}ms cache=${cachedEntity.cacheId}"
+                    )
+                    AppDebugLogger.memSnapshot("worker_done_$slotIndex")
                     _uiState.update { st ->
                         val curPrompt = st.prompts[promptId]
                         val nextPrompts = st.prompts.toMutableMap()
@@ -428,6 +492,10 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
                     }
                     scheduleAutosave()
                 }.onFailure { err ->
+                    AppDebugLogger.w(
+                        "Worker",
+                        "image FAIL slot=$slotIndex task=$taskId elapsed=${completedAt - workerStartedAt}ms msg=${err.message}"
+                    )
                     // Brief cooldown if a worker fails rapidly so transient errors don't drain the queue instantly
                     if (completedAt - workerStartedAt < 2_000L) {
                         delay(2_000L)
@@ -440,9 +508,11 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
                     releaseFailedWorkerSlot(slotIndex, promptId, taskId, err.message ?: "Generation failed")
                 }
             } catch (ce: kotlinx.coroutines.CancellationException) {
+                AppDebugLogger.w("Worker", "image CANCELLED slot=$slotIndex task=$taskId")
                 releaseFailedWorkerSlot(slotIndex, promptId, taskId, "Cancelled")
                 throw ce
             } catch (t: Throwable) {
+                AppDebugLogger.e("Worker", "image EXCEPTION slot=$slotIndex task=$taskId: ${t.message}", t)
                 val failNow = System.currentTimeMillis()
                 if (failNow - lastImageFailToastAtMs >= 12_000L) {
                     lastImageFailToastAtMs = failNow
@@ -496,6 +566,7 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
             showToast("Unbalanced curly braces {a|b} in instruction", isError = true)
             return
         }
+        AppDebugLogger.i("Composer", "onStartClicked instLen=${text.length}")
         _uiState.update { st ->
             StudioStateMapper.applyInstructionVersionChange(st, text)
         }
@@ -514,7 +585,9 @@ class OptiHauntViewModel(application: Application) : AndroidViewModel(applicatio
         _uiState.update { cur ->
             StudioStateMapper.applyInstructionVersionChange(cur, next)
         }
-        showToast("Applied instruction v${_uiState.value.instVersion}")
+        val newVer = _uiState.value.instVersion
+        AppDebugLogger.i("Composer", "onApplyInstruction v$newVer instLen=${next.length}")
+        showToast("Applied instruction v$newVer")
         scheduleAutosave()
         stepScheduler(System.currentTimeMillis())
     }
